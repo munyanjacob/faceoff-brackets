@@ -1,9 +1,7 @@
 // Site-wide constants baked into every page's meta tags so each route stays
 // self-contained instead of relying on inheriting them from the root route's
-// head(). See issues #85 (dedupe the repeated head() shape) and #86 (replace
-// the leftover "Lovable" scaffold branding).
-const SITE_AUTHOR = "Bracket Arena";
-const TWITTER_SITE = "@BracketArena";
+// head(). See issue #85 (dedupe the repeated head() shape).
+const SITE_AUTHOR = "Faceoff Brackets";
 
 export interface PageMetaOptions {
   /** Page title. Also used as the og:title. */
@@ -38,7 +36,6 @@ export function pageMeta({
     { property: "og:description", content: ogDescription ?? description },
     { property: "og:type", content: "website" },
     { name: "twitter:card", content: twitterCard ?? (image ? "summary_large_image" : "summary") },
-    { name: "twitter:site", content: TWITTER_SITE },
   ];
 
   if (image) {

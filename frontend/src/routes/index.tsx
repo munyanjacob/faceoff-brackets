@@ -9,7 +9,7 @@ import { queryKeys } from "@/lib/queryKeys";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: pageMeta({
-      title: "Bracket Arena — Head-to-head voting brackets",
+      title: "Faceoff Brackets — Head-to-head voting brackets",
       description:
         "Build a timed tournament bracket, publish it, and let the crowd vote one matchup at a time until a champion is crowned.",
       ogDescription: "Timed, head-to-head bracket voting. Build it, publish it, crown a champion.",

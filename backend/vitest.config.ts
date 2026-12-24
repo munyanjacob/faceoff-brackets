@@ -32,9 +32,14 @@ export default defineConfig(({ mode }) => ({
     // siblings) instead of relying on this global injection (issue #38).
     env: (() => {
       const fullEnv = loadEnv(mode, process.cwd(), "");
+      // Placeholders keep the suite runnable with no .env.local (CI, a fresh
+      // clone): client construction only needs well-formed values, and the
+      // live integration tests skip themselves without real credentials.
       return {
-        NEXT_PUBLIC_SUPABASE_URL: fullEnv.NEXT_PUBLIC_SUPABASE_URL,
-        NEXT_PUBLIC_SUPABASE_ANON_KEY: fullEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+        NEXT_PUBLIC_SUPABASE_URL:
+          fullEnv.NEXT_PUBLIC_SUPABASE_URL || "https://placeholder.supabase.co",
+        NEXT_PUBLIC_SUPABASE_ANON_KEY:
+          fullEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY || "placeholder-anon-key",
       };
     })(),
   },

@@ -16,6 +16,10 @@ const spaRewrites = [
 ];
 
 const nextConfig: NextConfig = {
+  // Type-check only the code that ships. Test files call page components with
+  // partial props, which Next's generated `PageProps` types reject; they are
+  // Vitest's concern and must not be able to fail a production build.
+  typescript: { tsconfigPath: "tsconfig.build.json" },
   experimental: {
     serverActions: {
       // Next.js caps Server Action request bodies at 1MB by default (see
@@ -33,9 +37,6 @@ const nextConfig: NextConfig = {
     // Self-contained server bundle for the Docker image (see
     // node_modules/next/dist/docs/01-app/03-api-reference/05-config/01-next-config-js/output.md).
     output: "standalone",
-    // Type-check the app code only; the test files are Vitest's concern
-    // and aren't part of what ships in the image.
-    typescript: { tsconfigPath: "tsconfig.build.json" },
     async rewrites() {
       // beforeFiles, not the default afterFiles: this app still has its
       // own server-action-era pages at the same paths (/, /dashboard,

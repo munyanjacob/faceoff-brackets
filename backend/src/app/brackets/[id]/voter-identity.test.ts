@@ -19,6 +19,16 @@ describe("signAnonymousVoterId / verifyAnonymousVoterId (issue #35)", () => {
 
   afterEach(() => {
     process.env.VOTE_COOKIE_SECRET = originalSecret;
+    vi.unstubAllEnvs();
+  });
+
+  it("refuses to sign with the public dev fallback in production", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("VOTE_COOKIE_SECRET", "");
+
+    expect(() => signAnonymousVoterId("voter-abc-123")).toThrow(
+      /VOTE_COOKIE_SECRET is not set/
+    );
   });
 
   it("round-trips: verifying a freshly signed id returns the original raw id", () => {

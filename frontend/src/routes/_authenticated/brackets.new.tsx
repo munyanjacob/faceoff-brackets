@@ -13,7 +13,7 @@ import { useAsyncAction } from "@/hooks/useAsyncAction";
 export const Route = createFileRoute("/_authenticated/brackets/new")({
   head: () => ({
     meta: pageMeta({
-      title: "New bracket — Bracket Arena",
+      title: "New bracket — Faceoff Brackets",
       description: "Start a new head-to-head voting bracket.",
     }),
   }),

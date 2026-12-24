@@ -9,7 +9,7 @@ import { queryKeys } from "@/lib/queryKeys";
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({
     meta: pageMeta({
-      title: "My brackets — Bracket Arena",
+      title: "My brackets — Faceoff Brackets",
       description: "Manage the brackets you've created.",
     }),
   }),

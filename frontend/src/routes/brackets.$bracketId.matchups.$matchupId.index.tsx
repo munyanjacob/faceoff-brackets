@@ -12,7 +12,7 @@ import { useAsyncAction } from "@/hooks/useAsyncAction";
 export const Route = createFileRoute("/brackets/$bracketId/matchups/$matchupId/")({
   head: () => ({
     meta: pageMeta({
-      title: "Cast your vote — Bracket Arena",
+      title: "Cast your vote — Faceoff Brackets",
       description: "Pick your side in this head-to-head matchup.",
     }),
   }),
@@ -49,9 +49,7 @@ function VoteChoice({
         />
       )}
       <h2 className="text-xl font-semibold">{item.title}</h2>
-      {item.description && (
-        <p className="mt-2 text-sm text-muted-foreground">{item.description}</p>
-      )}
+      {item.description && <p className="mt-2 text-sm text-muted-foreground">{item.description}</p>}
       {votes !== null && (
         <p className="text-stencil mt-4 text-2xl text-primary">
           {votes} vote{votes === 1 ? "" : "s"}

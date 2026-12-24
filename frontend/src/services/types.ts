@@ -75,8 +75,7 @@ export interface MatchupSummary {
 }
 
 export type VotableMatchupsResponse =
-  | { kind: "message"; message: string }
-  | { kind: "matchups"; matchups: MatchupSummary[] };
+  { kind: "message"; message: string } | { kind: "matchups"; matchups: MatchupSummary[] };
 
 export type VoterContext =
   | { kind: "blocked"; message: string }

@@ -14,9 +14,7 @@ function format(ms: number): string {
 
 /** Ticks locally every second against a fixed end timestamp — never polls. */
 export function Countdown({ endsAt, className }: { endsAt: string | null; className?: string }) {
-  const [remaining, setRemaining] = useState(() =>
-    endsAt ? Date.parse(endsAt) - Date.now() : 0,
-  );
+  const [remaining, setRemaining] = useState(() => (endsAt ? Date.parse(endsAt) - Date.now() : 0));
 
   useEffect(() => {
     if (!endsAt) return;

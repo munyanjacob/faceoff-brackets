@@ -11,7 +11,7 @@ import { useAsyncAction } from "@/hooks/useAsyncAction";
 export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: pageMeta({
-      title: "Sign in — Bracket Arena",
+      title: "Sign in — Faceoff Brackets",
       description: "Sign in or create an account to build voting brackets.",
       ogDescription: "Sign in or create an account to build brackets.",
     }),

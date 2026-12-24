@@ -9,7 +9,7 @@ import { queryKeys } from "@/lib/queryKeys";
 export const Route = createFileRoute("/brackets/$bracketId/tree")({
   head: () => ({
     meta: pageMeta({
-      title: "Bracket tree — Bracket Arena",
+      title: "Bracket tree — Faceoff Brackets",
       description: "Every round of the tournament, from the opening matchups to the champion.",
     }),
   }),
@@ -20,7 +20,9 @@ function TreeSideLabel({ title, highlight }: { title: string; highlight: boolean
   return (
     <div
       className={`flex items-center justify-between rounded px-3 py-2 text-sm ${
-        highlight ? "bg-primary/15 font-semibold text-primary" : "bg-secondary/40 text-muted-foreground"
+        highlight
+          ? "bg-primary/15 font-semibold text-primary"
+          : "bg-secondary/40 text-muted-foreground"
       }`}
     >
       <span className="truncate">{title}</span>

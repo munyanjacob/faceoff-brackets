@@ -102,7 +102,6 @@ describe("withErrorHandling", () => {
 
   test("catches a thrown non-Error value the same way", async () => {
     const handler = withErrorHandling(async () => {
-      // eslint-disable-next-line @typescript-eslint/only-throw-error
       throw "a plain string, not an Error instance";
     });
 
