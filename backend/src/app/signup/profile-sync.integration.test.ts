@@ -150,12 +150,8 @@ describe.runIf(hasLiveCredentials && pgAvailable)(
     });
 
     afterAll(async () => {
-      // The trigger only fires on `auth.users` INSERT, so deleting the
-      // auth user does not cascade-delete the matching `profiles` row
-      // (confirmed by hand: no FK exists from `profiles` to `auth.users`,
-      // and issue #7 explicitly scopes the trigger to INSERT only). Clean
-      // up both rows explicitly so this suite never leaves test data
-      // behind in the one live database this project has.
+      // Clean up both rows explicitly, even though the delete trigger should
+      // remove the profile, so a broken trigger never leaves test data behind.
       if (userId) {
         await pg.query("DELETE FROM public.profiles WHERE id = $1", [
           userId,
@@ -186,11 +182,8 @@ describe.runIf(hasLiveCredentials && pgAvailable)(
       expect(profiles[0].display_name).toBeNull();
     });
 
-    it("deleting the auth user directly does not throw (trigger is INSERT-only)", async () => {
-      // Not a supported flow per issue #7 ("no cascade or cleanup behavior
-      // needs to be implemented for it") - this only confirms the trigger
-      // itself doesn't error on an unrelated `auth.users` write, since it
-      // only fires `AFTER INSERT`.
+    it("deleting an auth user removes a profile that owns nothing, so the email can be reused", async () => {
+      // Covers 20261224210000_clean_up_profile_on_user_delete.
       const { data, error } = await admin!.auth.admin.createUser({
         email: `profile-sync-delete-check-${Date.now()}-${Math.random()
           .toString(36)
@@ -206,11 +199,12 @@ describe.runIf(hasLiveCredentials && pgAvailable)(
       );
       expect(deleteError).toBeNull();
 
-      // The orphaned `profiles` row this created is real test data too -
-      // clean it up the same way.
-      await pg.query("DELETE FROM public.profiles WHERE id = $1", [
-        deleteCheckUserId,
-      ]);
+      // DELETE ... RETURNING both checks and cleans up: it should find nothing.
+      const { rows } = await pg.query(
+        "DELETE FROM public.profiles WHERE id = $1 RETURNING id",
+        [deleteCheckUserId]
+      );
+      expect(rows).toHaveLength(0);
     });
   }
 );
