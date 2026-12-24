@@ -1,9 +1,41 @@
 # Faceoff Brackets
 
-**Timed, head-to-head voting brackets on any topic.** Creators build a
-bracket of items (text, image, or both); voters pick a winner in each
-matchup; the item with the most votes advances automatically when the round
-ends — until one champion is left.
+[![CI](https://github.com/munyanjacob/faceoff-brackets/actions/workflows/ci.yml/badge.svg)](https://github.com/munyanjacob/faceoff-brackets/actions/workflows/ci.yml)
+
+**Timed, head-to-head voting brackets on any topic, built by a team of AI
+agents with defined roles.** Creators build a bracket of items; voters pick a
+winner in each matchup; winners advance automatically when the round ends,
+until one champion is left.
+
+| Vote in a matchup | Follow the bracket |
+|---|---|
+| ![Voting page with two contenders, a countdown, and a comment box](docs/images/matchup.png) | ![Finished bracket tree with the champion at the top](docs/images/tree.png) |
+
+## How it was built
+
+The project is also a demonstration of running AI coding agents like an
+engineering team. Every feature was a GitHub issue that passed through
+separate agents, each with a written brief and no authority over the next
+one's job:
+
+| Role | Job |
+|---|---|
+| [Orchestrator](docs/workflow/roles/orchestrator.md) | Picks issues, launches the other agents, closes an issue only on a QA pass |
+| [Product manager](docs/workflow/roles/pm.md) | Turns an issue into checkable acceptance criteria |
+| [Software engineer](docs/workflow/roles/software-engineer.md) | Implements it, with tests |
+| [QA engineer](docs/workflow/roles/qa-engineer.md) | Tests against the criteria and posts PASS or FAIL. Never fixes anything |
+
+All 68 closed issues for the MVP and the frontend/backend split have a
+recorded QA pass, and five were sent back first. In one, QA exploited an
+[unauthenticated data leak](docs/workflow/case-studies.md) in code that met
+every acceptance criterion.
+
+- [The workflow](docs/workflow/README.md): lifecycle, rules, and reasoning
+- [Case studies](docs/workflow/case-studies.md): what QA caught, and where the process fell short
+- [Closed issues](https://github.com/munyanjacob/faceoff-brackets/issues?q=is%3Aissue+is%3Aclosed): the actual criteria, hand-offs, and verdicts
+
+The frontend started as a [Lovable](https://lovable.dev) prototype, imported
+with its git history and reworked to run against the real backend.
 
 ## Features
 
@@ -30,7 +62,7 @@ ends — until one champion is left.
 │ frontend/                │ ──────────────────────▶ │ backend/                 │
 │ TanStack Start + React   │                         │ Next.js 16 route handlers│
 │ TanStack Router / Query  │                         │ Prisma ORM               │
-│ Tailwind + Radix UI      │                         │ Vercel cron → rounds     │
+│ Tailwind + Radix UI      │                         │ Scheduled round advance  │
 └────────────┬─────────────┘                         └────────────┬─────────────┘
              │ Supabase Auth (browser)                            │
              ▼                                                    ▼
@@ -57,40 +89,21 @@ ends — until one champion is left.
 | Frontend | React 19, TypeScript, TanStack Start / Router / Query, Tailwind CSS, Radix UI |
 | Backend | Next.js 16 (App Router), TypeScript, Prisma 7 |
 | Data & auth | Supabase (Postgres, Auth, Storage) |
-| Testing | Vitest — unit and integration tests across both apps |
-| Infra | Vercel (hosting + cron), Docker |
-
-## How it was built
-
-This project was an experiment in AI-assisted development. The frontend
-started as a [Lovable](https://lovable.dev) prototype, which was imported
-into `frontend/` with `git subtree` (its history is kept) and reworked to run
-against a real backend.
-
-Development followed a multi-agent workflow ([`_docs/process.md`](_docs/process.md)).
-Every change was a GitHub issue that went through three roles, each played by
-an AI agent with its own written brief in [`_docs/team/`](_docs/team/):
-
-1. **PM** — grooms the issue into checkable acceptance criteria and edge cases
-2. **Engineer** — implements it, with tests
-3. **QA** — verifies the result against the acceptance criteria. On a fail,
-   the issue goes back to the engineer
-
-More than 80 issues went through this loop. The product spec
-([`_docs/product/plan.md`](_docs/product/plan.md)), architecture decisions
-([`_docs/product/architecture.md`](_docs/product/architecture.md)), and the
-frontend/backend split spec
-([`docs/frontend-rework-specification.md`](docs/frontend-rework-specification.md))
-were written first and served as the source of truth for every agent.
+| Testing | Vitest — unit and integration tests for the backend |
+| Infra | Docker or Vercel, GitHub Actions (CI and scheduled round advancement) |
 
 ## Repository layout
 
 ```
-backend/    Next.js API, Prisma schema + migrations, round-advancement cron
-frontend/   Voter/creator UI (its own README and setup)
-docs/       Frontend/backend split spec and OpenAPI contract
-_docs/      Product spec, architecture notes, and the agent workflow/roles
-Dockerfile  Single image serving both apps
+backend/            Next.js API, Prisma schema and migrations
+frontend/           Voter and creator UI
+docs/
+  product/          Requirements, architecture, original backlog
+  workflow/         Agent process, role briefs, case studies
+  openapi.yaml      REST contract between the two apps
+  deployment.md     Hosting guide
+AGENTS.md           Entry point for AI agents
+Dockerfile          Single image serving both apps
 ```
 
 ## Running locally
@@ -131,6 +144,9 @@ All backend commands run from inside `backend/`.
    - Project Settings → API: the Project URL, `anon` public key, and `service_role` key
    - Project Settings → Database: the pooled "Transaction" connection string and a direct connection string
 
+   For image uploads, also create a public Storage bucket named
+   `bracket-item-images` (5 MB limit; PNG, JPEG, and WebP only).
+
 3. **Configure environment variables**: copy `backend/.env.example` to
    `backend/.env.local` and fill in the values from step 2, plus:
    - `CRON_SECRET`: any random string. Authorizes the round-advancement cron endpoint
@@ -154,8 +170,9 @@ All backend commands run from inside `backend/`.
 
 ### Running round advancement locally
 
-In production, `/api/cron/advance-rounds` runs on Vercel's cron schedule
-(`backend/vercel.json`). Locally, trigger it by hand with the backend running:
+In production, a scheduler calls `/api/cron/advance-rounds` (see
+[`docs/deployment.md`](docs/deployment.md#3-round-advancement)). Locally,
+trigger it by hand with the backend running:
 
 ```
 curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/advance-rounds
@@ -189,12 +206,16 @@ docker run -p 3000:3000 --env-file backend/.env.local faceoff-brackets
 
 The app is then at http://localhost:3000. Runtime env vars are the same as
 `backend/.env.example`'s (`NEXT_PUBLIC_SUPABASE_URL` and
-`NEXT_PUBLIC_SUPABASE_ANON_KEY` are required). `FRONTEND_ORIGIN` is unused
+`NEXT_PUBLIC_SUPABASE_ANON_KEY` are required, and anonymous voting needs
+`VOTE_COOKIE_SECRET`). `FRONTEND_ORIGIN` is unused
 in this setup. The frontend's Supabase values are baked in at build time
-from the checked-in `frontend/.env`. `VITE_API_BASE_URL` defaults to `/api`
-and can be overridden with `--build-arg VITE_API_BASE_URL=...`.
+from the checked-in `frontend/.env` unless overridden with `--build-arg`.
 
 The image doesn't run migrations: apply them with `npx prisma migrate
 deploy` from `backend/` first. It doesn't schedule round advancement either,
 so call `/api/cron/advance-rounds` from an external scheduler as described
 above.
+
+## Deployment
+
+See [`docs/deployment.md`](docs/deployment.md).

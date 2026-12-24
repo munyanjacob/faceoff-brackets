@@ -109,6 +109,7 @@ Run from inside `frontend/`:
 | `npm run build:dev` | Build in development mode |
 | `npm run preview` | Preview a production build locally |
 | `npm run lint` | Lint the codebase |
+| `npm run typecheck` | Type-check without building |
 | `npm run format` | Format with Prettier |
 
 ## Backend
@@ -120,5 +121,5 @@ to it over HTTP rather than sharing `node_modules` or config.
 ## Project process
 
 Work is tracked as GitHub issues and groomed/implemented/QA'd in that order —
-see `../_docs/process.md` and `../_docs/team/` for how the PM, engineer, and
+see `../docs/workflow/README.md` and `../docs/workflow/roles/` for how the PM, engineer, and
 QA roles operate.

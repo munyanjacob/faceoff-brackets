@@ -1,4 +1,4 @@
-# Bracket Polling Application — MVP Scope
+# Faceoff Brackets — MVP Scope
 
 ## 1. Product Overview
 
