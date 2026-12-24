@@ -7,6 +7,8 @@ agents with defined roles.** Creators build a bracket of items; voters pick a
 winner in each matchup; winners advance automatically when the round ends,
 until one champion is left.
 
+**[Try it live](https://faceoff-brackets.onrender.com)** (free hosting, so the first load can take a minute)
+
 | Vote in a matchup | Follow the bracket |
 |---|---|
 | ![Voting page with two contenders, a countdown, and a comment box](docs/images/matchup.png) | ![Finished bracket tree with the champion at the top](docs/images/tree.png) |

@@ -9,7 +9,8 @@ something that calls the round-advancement endpoint every few minutes.
 2. Create a Storage bucket named `bracket-item-images`: public, 5 MB limit,
    PNG/JPEG/WebP only.
 3. Under Authentication → URL Configuration, set the Site URL to the app's
-   public URL. Signup confirmation emails link there.
+   public URL, and add the same URL followed by `/**` to Redirect URLs.
+   Without both, signup emails link to `localhost`.
 4. Fill in `backend/.env.local` (see [`.env.example`](../backend/.env.example))
    and apply the schema:
 
@@ -21,6 +22,11 @@ something that calls the round-advancement endpoint every few minutes.
 
 5. If the project is new, put its URL, publishable key, and project ref in
    `frontend/.env`. They are public values and get compiled into the frontend.
+
+Supabase's built-in email service only sends a few messages per hour, so
+signups soon fail with "email rate limit exceeded". Before sharing the app,
+either set up custom SMTP (Authentication → Emails) or turn off email
+confirmation in the Email provider's settings.
 
 ## 2. The app
 
