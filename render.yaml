@@ -1,0 +1,26 @@
+# Render Blueprint: hosts the root Dockerfile (UI + API) as one free service.
+# See docs/deployment.md.
+services:
+  - type: web
+    name: faceoff-brackets
+    runtime: docker
+    plan: free
+    region: oregon # same region as the Supabase database (us-west-2)
+    healthCheckPath: /
+    autoDeployTrigger: checksPass # deploy only after CI passes
+    envVars:
+      # Public values, the same ones checked into frontend/.env
+      - key: NEXT_PUBLIC_SUPABASE_URL
+        value: https://crmjubdelfftpryplpjn.supabase.co
+      - key: NEXT_PUBLIC_SUPABASE_ANON_KEY
+        value: sb_publishable_365dII3GfR0_nFuB9lmBrg_fKA0DPOk
+      # Secrets: Render asks for these when the Blueprint is created
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      # Secrets: Render generates these
+      - key: CRON_SECRET
+        generateValue: true
+      - key: VOTE_COOKIE_SECRET
+        generateValue: true

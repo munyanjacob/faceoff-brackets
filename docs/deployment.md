@@ -30,6 +30,14 @@ The root [`Dockerfile`](../Dockerfile) serves the UI and the API from one
 origin, so there is no CORS or cross-domain cookie setup. It runs on any host
 that builds a Dockerfile, such as Render, Railway, or Fly.io.
 
+**On Render**, [`render.yaml`](../render.yaml) sets this up. Choose New →
+Blueprint, pick this repo, and paste `SUPABASE_SERVICE_ROLE_KEY` and
+`DATABASE_URL` when asked. Render generates the other two secrets. Free
+services sleep after 15 idle minutes and take about a minute to wake; the
+schedule in step 3 usually keeps the app awake.
+
+**On another host**, build the Dockerfile and set these:
+
 | Runtime variable | Value |
 |---|---|
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | From Supabase |
