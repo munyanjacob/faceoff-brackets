@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { bracketService, type BracketItem } from "@/services";
+import { bracketService, type BracketItem, type UpsertItemInput } from "@/services";
 import { queryKeys } from "@/lib/queryKeys";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 
@@ -15,7 +15,7 @@ function ItemForm({
 }: {
   initial?: BracketItem;
   submitLabel: string;
-  onSubmit: (input: { title: string; description?: string; image?: File }) => Promise<void>;
+  onSubmit: (input: UpsertItemInput) => Promise<void>;
   onCancel?: () => void;
 }) {
   const [title, setTitle] = useState(initial?.title ?? "");

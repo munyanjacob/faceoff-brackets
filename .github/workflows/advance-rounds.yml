@@ -1,0 +1,28 @@
+name: Advance rounds
+
+# Closes expired rounds, resolves tie-breakers, and starts scheduled brackets.
+# Does nothing until the BACKEND_URL variable is set - see docs/deployment.md.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: advance-rounds
+
+jobs:
+  advance:
+    if: vars.BACKEND_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call the round-advancement endpoint
+        env:
+          BACKEND_URL: ${{ vars.BACKEND_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          curl --fail-with-body --silent --show-error --max-time 120 \
+            --header "Authorization: Bearer $CRON_SECRET" \
+            "$BACKEND_URL/api/cron/advance-rounds"

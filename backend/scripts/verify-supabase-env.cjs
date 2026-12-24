@@ -1,5 +1,6 @@
-// One-off Supabase credential check for issue #2 (not wired into the app or its dependencies).
-// pg isn't a project dependency. Run from the repo root:
+// Supabase credential check: confirms the values in .env.local reach a live
+// project (Auth, Storage, and both Postgres URLs). Not wired into the app.
+// pg isn't a project dependency. Run from backend/:
 //   npm install --no-save pg
 //   node --env-file=.env.local scripts/verify-supabase-env.cjs
 //   npm install   (prunes pg back out; package.json/package-lock.json are never touched)

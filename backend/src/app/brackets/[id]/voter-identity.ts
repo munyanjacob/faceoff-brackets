@@ -28,12 +28,11 @@ export const ANONYMOUS_VOTER_COOKIE = "voter_id";
  * way `../../api/cron/advance-rounds/route.ts` reads `CRON_SECRET` - a
  * plain `process.env.*` lookup, documented in `.env.example`.
  *
- * Unlike `CRON_SECRET` (which hard-fails a request with no fallback), an
- * unset `VOTE_COOKIE_SECRET` falls back to a well-known, insecure dev-only
- * value rather than breaking voting locally/in a fresh checkout - anyone
- * relying on real tamper-resistance (i.e. any deployed environment) must
- * set `VOTE_COOKIE_SECRET` themselves, and a loud console warning says so
- * every time the fallback is used.
+ * Outside production, an unset `VOTE_COOKIE_SECRET` falls back to a
+ * well-known, insecure dev-only value (with a console warning) rather than
+ * breaking voting in a fresh checkout. In production it throws instead: this
+ * repo is public, so the fallback value is too, and anyone could use it to
+ * forge voter identities.
  */
 function voteCookieSecret(): string {
   const secret = process.env.VOTE_COOKIE_SECRET;
@@ -41,11 +40,18 @@ function voteCookieSecret(): string {
     return secret;
   }
 
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "VOTE_COOKIE_SECRET is not set. It is required in production to sign " +
+        "the anonymous voter cookie (see .env.example)."
+    );
+  }
+
   console.warn(
     "[voter-identity] VOTE_COOKIE_SECRET is not set - falling back to an " +
       "insecure, well-known dev-only signing secret for the anonymous " +
-      "voter cookie. Set VOTE_COOKIE_SECRET in the environment (see " +
-      ".env.example) before relying on this cookie being tamper-resistant."
+      "voter cookie. Production requires a real one (see " +
+      ".env.example)."
   );
   return "dev-only-insecure-voter-cookie-secret-do-not-use-in-production";
 }

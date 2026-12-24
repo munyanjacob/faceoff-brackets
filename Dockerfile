@@ -16,8 +16,13 @@ RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 
 # Same-origin API calls. Supabase's VITE_* values come from the checked-in
-# frontend/.env (publishable, not secrets); pass --build-arg to override.
+# frontend/.env (publishable, not secrets) unless passed as --build-arg:
+# declared without a default, an ARG that isn't passed stays unset, so Vite
+# falls back to the file.
 ARG VITE_API_BASE_URL=/api
+ARG VITE_SUPABASE_URL
+ARG VITE_SUPABASE_PUBLISHABLE_KEY
+ARG VITE_SUPABASE_PROJECT_ID
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL \
     FRONTEND_SPA_BUILD=true
 RUN npm run build

@@ -8,7 +8,7 @@ import { queryKeys } from "@/lib/queryKeys";
 export const Route = createFileRoute("/discover")({
   head: () => ({
     meta: pageMeta({
-      title: "Discover brackets — Bracket Arena",
+      title: "Discover brackets — Faceoff Brackets",
       description: "Browse public voting brackets: starting soon, live right now, and finished.",
       twitterCard: "summary_large_image",
     }),

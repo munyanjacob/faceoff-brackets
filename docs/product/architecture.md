@@ -1,20 +1,20 @@
-# Architecture — Bracket Polling App
+# Architecture — Faceoff Brackets
 
 ## Stack decision
 
-Chosen from the options evaluated for `_docs/product/plan.md`:
+Chosen from the options evaluated for `docs/product/plan.md`:
 
 - **Runtime**: Node.js 24 (current LTS line; Node 26 doesn't reach LTS until October 2026)
-- **Framework**: Next.js 16.3.5 (TypeScript, App Router), single full-stack app
+- **Framework**: Next.js 16.5.3 (TypeScript, App Router). Originally a single full-stack app; the UI has since moved to `frontend/` (see [`frontend-rework-specification.md`](../frontend-rework-specification.md))
 - **Language**: TypeScript 7.0.2
 - **Styling**: Tailwind CSS 4.3.3
 - **Database**: Postgres 17, hosted on Supabase (17 is the platform default for new projects)
-- **ORM**: Prisma 7.9.0 — Prisma 8 exists only as a release candidate (`8.0.0-rc.x`) as of September 2026; stick with the 7.x stable line until 8 reaches GA, then revisit
-- **Auth**: Supabase Auth (email/password) via `@supabase/supabase-js` 2.116.0 and `@supabase/ssr` 0.12.5 — not a separate Auth.js/Prisma-managed user table
-- **Validation**: Zod 4.6.5
+- **ORM**: Prisma 7.10 — Prisma 8 exists only as a release candidate (`8.0.0-rc.x`) as of September 2026; stick with the 7.x stable line until 8 reaches GA, then revisit
+- **Auth**: Supabase Auth (email/password) via `@supabase/supabase-js` 2.116.0 and `@supabase/ssr` 0.12.7 — not a separate Auth.js/Prisma-managed user table
+- **Validation**: hand-written per form (`validation.ts` files). Zod was planned but never adopted
 - **Storage**: Supabase Storage, for bracket item images
 - **Background processing**: a scheduled cron job (not lazy/on-read evaluation) drives round expiration and automatic advancement
-- **Hosting**: Vercel (app) + Supabase (DB/auth/storage)
+- **Hosting**: Docker or Vercel (app) + Supabase (DB/auth/storage); see [`deployment.md`](../deployment.md)
 
 Versions above reflect latest-stable as of September 2026 (verified via web search); re-check before scaffolding if this doc is acted on much later.
 
@@ -120,7 +120,9 @@ These become environment variables (see below); real values live in `.env.local`
 
 ## Phase 1: Foundation
 
-Scoped from `_docs/product/plan.md` §21's "Recommended Development Order" — project setup, database, authentication, user model. Everything later (bracket creation, bracket engine, voting, timing, results) builds on this. Later phases get their own architecture notes/plans once this lands.
+This section is the original plan, kept as written; versions and paths in it may since have changed.
+
+Scoped from `docs/product/plan.md` §21's "Recommended Development Order" — project setup, database, authentication, user model. Everything later (bracket creation, bracket engine, voting, timing, results) builds on this. Later phases get their own architecture notes/plans once this lands.
 
 **In scope**: repo/tooling setup, full Prisma schema for the data model (defined up front so later phases don't need schema churn), Supabase Auth wiring (sign up/log in/log out, session middleware, protected routes), a `Profile` table synced to Supabase's `auth.users`, a stub creator dashboard route, and scaffolding (route + config) for the round-advancement cron job with a no-op implementation for now.
 

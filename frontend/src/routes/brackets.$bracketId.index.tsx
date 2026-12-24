@@ -10,7 +10,7 @@ import { queryKeys } from "@/lib/queryKeys";
 export const Route = createFileRoute("/brackets/$bracketId/")({
   head: () => ({
     meta: pageMeta({
-      title: "Vote in this bracket — Bracket Arena",
+      title: "Vote in this bracket — Faceoff Brackets",
       description: "Pick a side in every open matchup before the round clock runs out.",
     }),
   }),
@@ -24,9 +24,7 @@ function MatchupCard({ bracketId, matchup }: { bracketId: string; matchup: Match
       <div className="mt-4 flex items-center justify-between gap-4">
         <span className="text-lg font-semibold">{matchup.itemA.title}</span>
         <span className="text-stencil text-primary">vs</span>
-        <span className="text-lg font-semibold">
-          {matchup.itemB ? matchup.itemB.title : "Bye"}
-        </span>
+        <span className="text-lg font-semibold">{matchup.itemB ? matchup.itemB.title : "Bye"}</span>
       </div>
     </div>
   );

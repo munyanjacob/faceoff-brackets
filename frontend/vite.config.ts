@@ -15,17 +15,14 @@ import viteTsConfigPaths from "vite-tsconfig-paths";
 // (under `.vercel/output/static/`), so the whole UI can be served as plain
 // static files by backend/ - this is what the repo-root Dockerfile does.
 // The app has no server functions, so nothing is lost by skipping SSR there.
-const spaBuild = process.env.FRONTEND_SPA_BUILD === "true";
+const spaBuild = process.env["FRONTEND_SPA_BUILD"] === "true";
 
 export default defineConfig({
   css: {
     // @tailwindcss/vite (below) compiles Tailwind directly and needs no
-    // PostCSS plugins of its own. Without this, Vite's PostCSS config
-    // search walks up past frontend/ and picks up the repo-root
-    // postcss.config.mjs (the Next.js backend's own config, which
-    // references @tailwindcss/postcss — not installed under
-    // frontend/node_modules). Pinning an empty inline config here scopes
-    // PostCSS resolution to this project and skips that upward search.
+    // PostCSS plugins of its own. Pinning an empty inline config stops Vite's
+    // PostCSS config search from walking up past frontend/ and picking up an
+    // unrelated config (this broke the build once - see issue #47).
     postcss: {},
   },
   // The SPA build's prerender step starts `vite preview` and fetches the

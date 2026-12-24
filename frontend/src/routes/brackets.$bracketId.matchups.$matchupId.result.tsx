@@ -8,22 +8,14 @@ import { queryKeys } from "@/lib/queryKeys";
 export const Route = createFileRoute("/brackets/$bracketId/matchups/$matchupId/result")({
   head: () => ({
     meta: pageMeta({
-      title: "Matchup result — Bracket Arena",
+      title: "Matchup result — Faceoff Brackets",
       description: "See who advanced, the final tally, and voter comments.",
     }),
   }),
   component: ResultPage,
 });
 
-function Card({
-  item,
-  votes,
-  winner,
-}: {
-  item: BracketItem;
-  votes: number;
-  winner: boolean;
-}) {
+function Card({ item, votes, winner }: { item: BracketItem; votes: number; winner: boolean }) {
   return (
     <div className={`arena-panel p-6 ${winner ? "border-primary ring-2 ring-primary" : ""}`}>
       {item.imageUrl && (

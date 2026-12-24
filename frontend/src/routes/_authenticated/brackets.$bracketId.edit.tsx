@@ -13,7 +13,7 @@ import { TimingPanel } from "./brackets.$bracketId.edit/TimingPanel";
 export const Route = createFileRoute("/_authenticated/brackets/$bracketId/edit")({
   head: () => ({
     meta: pageMeta({
-      title: "Edit bracket — Bracket Arena",
+      title: "Edit bracket — Faceoff Brackets",
       description:
         "Add contenders, set round timers, choose a start time, and publish your bracket.",
       ogDescription: "Add contenders, set round timers, choose a start time, and publish.",
