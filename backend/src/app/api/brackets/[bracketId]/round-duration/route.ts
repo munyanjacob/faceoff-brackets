@@ -4,6 +4,7 @@ import { requireOwnedBracket } from "@/lib/api/require-owned-bracket";
 import { preflightResponse, withCors } from "@/lib/api/cors";
 import { errorResponse, withErrorHandling } from "@/lib/api/errors";
 import { NOT_DRAFT_ROUND_DURATION_MESSAGE } from "@/lib/api/messages";
+import { saveDraftTiming } from "@/lib/bracket/timing-core";
 import { pickStringFields } from "@/lib/api/pick-string-fields";
 import {
   computeTotalRounds,
@@ -129,19 +130,19 @@ export const PATCH = async (
       return errorResponse(400, "VALIDATION_ERROR", validated.error);
     }
 
-    const updated = await prisma.bracket.update({
-      where: { id: bracket.id },
-      data: {
-        defaultRoundDurationMinutes: validated.data.defaultRoundDurationMinutes,
-        roundDurationOverrides: serializeRoundDurationOverrides(
-          validated.data.overrides
-        ),
-      },
+    const updated = await saveDraftTiming(bracket.id, {
+      defaultRoundDurationMinutes: validated.data.defaultRoundDurationMinutes,
+      roundDurationOverrides: serializeRoundDurationOverrides(
+        validated.data.overrides
+      ),
     });
+    if (!updated) {
+      return errorResponse(409, "NOT_DRAFT", NOT_DRAFT_ROUND_DURATION_MESSAGE);
+    }
 
     // Unlike the other bracket-returning endpoints (`toWireBracket`, issue
     // #73), this route doesn't need to normalize `roundDurationOverrides`
-    // here - `update`'s own `data` just set it to
+    // here - the save above just set it to
     // `serializeRoundDurationOverrides(...)`'s result, which is always a
     // plain object (never null), so `updated.roundDurationOverrides` is
     // already in the openapi.yaml-documented shape without going through

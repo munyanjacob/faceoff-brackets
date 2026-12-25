@@ -14,7 +14,10 @@ vi.mock("@/lib/supabase/server", () => ({
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    bracket: { findFirst: bracketFindFirst, update: bracketUpdate },
+    bracket: {
+      findFirst: bracketFindFirst,
+      updateManyAndReturn: bracketUpdate,
+    },
     bracketItem: { count: itemCount },
   },
 }));
@@ -47,6 +50,7 @@ describe("updateRoundDuration", () => {
     getUser.mockReset();
     bracketFindFirst.mockReset();
     bracketUpdate.mockReset();
+    bracketUpdate.mockResolvedValue([{ id: "bracket-1" }]);
     itemCount.mockReset();
     revalidatePath.mockReset();
 
@@ -74,7 +78,7 @@ describe("updateRoundDuration", () => {
       where: { id: "bracket-1", creatorId: "creator-1" },
     });
     expect(bracketUpdate).toHaveBeenCalledWith({
-      where: { id: "bracket-1" },
+      where: { id: "bracket-1", status: "DRAFT" },
       data: {
         defaultRoundDurationMinutes: 60,
         roundDurationOverrides: {},
@@ -105,7 +109,7 @@ describe("updateRoundDuration", () => {
     );
 
     expect(bracketUpdate).toHaveBeenCalledWith({
-      where: { id: "bracket-1" },
+      where: { id: "bracket-1", status: "DRAFT" },
       data: {
         defaultRoundDurationMinutes: 60,
         roundDurationOverrides: { "1": 120, "3": 30 },
@@ -179,7 +183,7 @@ describe("updateRoundDuration", () => {
 
     expect(result).toEqual({ error: null });
     expect(bracketUpdate).toHaveBeenCalledWith({
-      where: { id: "bracket-1" },
+      where: { id: "bracket-1", status: "DRAFT" },
       data: {
         defaultRoundDurationMinutes: 60,
         roundDurationOverrides: { "1": 45 },

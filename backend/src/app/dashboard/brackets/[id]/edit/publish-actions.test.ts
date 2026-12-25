@@ -3,18 +3,30 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 const getUser = vi.fn();
 const bracketFindFirst = vi.fn();
 const bracketUpdate = vi.fn();
-const itemCount = vi.fn();
 const itemFindMany = vi.fn();
 const roundCreate = vi.fn();
 const revalidatePath = vi.fn();
 
+// The bracket as the transaction finds it. By default nothing changed since
+// the request looked it up.
+const bracketFindUniqueOrThrow = vi.fn();
+const lockBracket = vi.fn();
+function bracketNow() {
+  return bracketFindFirst.mock.results.at(-1)?.value;
+}
+
 // `$transaction` is exercised with an interactive-transaction callback in
 // `publishBracket`, the same shape Prisma itself calls with a `tx` client -
-// here `tx` is just the same mocked `bracket`/`round`, so assertions below
+// here `tx` is made of the same mocks, so assertions below
 // can keep asserting against `bracketUpdate`/`roundCreate` directly.
 const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
   callback({
-    bracket: { update: bracketUpdate },
+    $queryRaw: lockBracket,
+    bracket: {
+      findUniqueOrThrow: bracketFindUniqueOrThrow,
+      update: bracketUpdate,
+    },
+    bracketItem: { findMany: itemFindMany },
     round: { create: roundCreate },
   })
 );
@@ -27,9 +39,7 @@ vi.mock("@/lib/supabase/server", () => ({
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    bracket: { findFirst: bracketFindFirst, update: bracketUpdate },
-    bracketItem: { count: itemCount, findMany: itemFindMany },
-    round: { create: roundCreate },
+    bracket: { findFirst: bracketFindFirst },
     $transaction: transaction,
   },
 }));
@@ -52,7 +62,12 @@ describe("publishBracket", () => {
     getUser.mockReset();
     bracketFindFirst.mockReset();
     bracketUpdate.mockReset();
-    itemCount.mockReset();
+    lockBracket.mockReset();
+    lockBracket.mockImplementation(async () => [
+      { status: (await bracketNow()).status },
+    ]);
+    bracketFindUniqueOrThrow.mockReset();
+    bracketFindUniqueOrThrow.mockImplementation(bracketNow);
     itemFindMany.mockReset();
     roundCreate.mockReset();
     transaction.mockClear();
@@ -83,7 +98,6 @@ describe("publishBracket", () => {
       defaultRoundDurationMinutes: 60,
       roundDurationOverrides: null,
     });
-    itemCount.mockResolvedValue(2);
 
     await publishBracket(
       "bracket-1",
@@ -96,28 +110,6 @@ describe("publishBracket", () => {
     });
   });
 
-  it("scopes the item count to this bracket", async () => {
-    bracketFindFirst.mockResolvedValue({
-      id: "bracket-1",
-      creatorId: "creator-1",
-      status: "DRAFT",
-      scheduledStartAt: null,
-      defaultRoundDurationMinutes: 60,
-      roundDurationOverrides: null,
-    });
-    itemCount.mockResolvedValue(2);
-
-    await publishBracket(
-      "bracket-1",
-      initialPublishFormState,
-      new FormData()
-    );
-
-    expect(itemCount).toHaveBeenCalledWith({
-      where: { bracketId: "bracket-1" },
-    });
-  });
-
   it("fetches items in the same order (createdAt ascending) the preview uses, so pairings can never disagree", async () => {
     bracketFindFirst.mockResolvedValue({
       id: "bracket-1",
@@ -127,7 +119,6 @@ describe("publishBracket", () => {
       defaultRoundDurationMinutes: 60,
       roundDurationOverrides: null,
     });
-    itemCount.mockResolvedValue(2);
 
     await publishBracket(
       "bracket-1",
@@ -153,7 +144,6 @@ describe("publishBracket", () => {
       defaultRoundDurationMinutes: 45,
       roundDurationOverrides: null,
     });
-    itemCount.mockResolvedValue(2);
     itemFindMany.mockResolvedValue([{ id: "item-1" }, { id: "item-2" }]);
 
     const result = await publishBracket(
@@ -209,7 +199,6 @@ describe("publishBracket", () => {
       defaultRoundDurationMinutes: 60,
       roundDurationOverrides: null,
     });
-    itemCount.mockResolvedValue(2);
     itemFindMany.mockResolvedValue([{ id: "item-1" }, { id: "item-2" }]);
 
     const result = await publishBracket(
@@ -261,7 +250,6 @@ describe("publishBracket", () => {
       defaultRoundDurationMinutes: 60,
       roundDurationOverrides: null,
     });
-    itemCount.mockResolvedValue(3);
     itemFindMany.mockResolvedValue([
       { id: "item-1" },
       { id: "item-2" },
@@ -304,7 +292,6 @@ describe("publishBracket", () => {
       defaultRoundDurationMinutes: 60,
       roundDurationOverrides: { "1": 15 },
     });
-    itemCount.mockResolvedValue(2);
     itemFindMany.mockResolvedValue([{ id: "item-1" }, { id: "item-2" }]);
 
     await publishBracket("bracket-1", initialPublishFormState, new FormData());
@@ -331,7 +318,6 @@ describe("publishBracket", () => {
       // fall back to the default, not accidentally pick up round 2's value.
       roundDurationOverrides: { "2": 15 },
     });
-    itemCount.mockResolvedValue(2);
     itemFindMany.mockResolvedValue([{ id: "item-1" }, { id: "item-2" }]);
 
     await publishBracket("bracket-1", initialPublishFormState, new FormData());
@@ -351,7 +337,7 @@ describe("publishBracket", () => {
       status: "DRAFT",
       scheduledStartAt: null,
     });
-    itemCount.mockResolvedValue(1);
+    itemFindMany.mockResolvedValue([{ id: "item-1" }]);
 
     const result = await publishBracket(
       "bracket-1",
@@ -363,9 +349,7 @@ describe("publishBracket", () => {
       error: "Add at least 2 items before publishing this bracket.",
     });
     expect(bracketUpdate).not.toHaveBeenCalled();
-    expect(itemFindMany).not.toHaveBeenCalled();
     expect(roundCreate).not.toHaveBeenCalled();
-    expect(transaction).not.toHaveBeenCalled();
   });
 
   it("blocks publishing with a clear message when there are zero items", async () => {
@@ -375,7 +359,7 @@ describe("publishBracket", () => {
       status: "DRAFT",
       scheduledStartAt: null,
     });
-    itemCount.mockResolvedValue(0);
+    itemFindMany.mockResolvedValue([]);
 
     const result = await publishBracket(
       "bracket-1",
@@ -387,9 +371,7 @@ describe("publishBracket", () => {
       error: "Add at least 2 items before publishing this bracket.",
     });
     expect(bracketUpdate).not.toHaveBeenCalled();
-    expect(itemFindMany).not.toHaveBeenCalled();
     expect(roundCreate).not.toHaveBeenCalled();
-    expect(transaction).not.toHaveBeenCalled();
   });
 
   it("returns a generic user-facing error, instead of an unhandled exception, when the database is unreachable (issue #36)", async () => {
@@ -401,7 +383,7 @@ describe("publishBracket", () => {
       defaultRoundDurationMinutes: 60,
       roundDurationOverrides: null,
     });
-    itemCount.mockRejectedValue(new Error("connection reset"));
+    itemFindMany.mockRejectedValue(new Error("connection reset"));
 
     const result = await publishBracket(
       "bracket-1",
@@ -467,7 +449,7 @@ describe("publishBracket", () => {
     expect(result).toEqual({
       error: "This bracket has already been published.",
     });
-    expect(itemCount).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
     expect(bracketUpdate).not.toHaveBeenCalled();
   });
 
