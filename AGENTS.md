@@ -20,6 +20,7 @@ Start UI in `frontend/` (see `frontend/AGENTS.md`). In `backend/`:
 
 Rules
 
+- Give every issue and pull request you create a type label (`bug`, `enhancement`, `code-quality`, `documentation` or `maintenance`), plus `optional` if it is not really required. See "Labels" in `docs/workflow/README.md`.
 - Dependencies and their versions are pinned in `docs/product/architecture.md`. Do not add or upgrade a dependency without asking.
 - The stack and data model in `docs/product/architecture.md` are already decided (Next.js, Supabase, Prisma schema). Don't swap a piece of the stack or change the schema shape without checking first.
 - Full product requirements live in `docs/product/plan.md` - check it for behavior questions (voting rules, tie-breaking, byes, etc.) before guessing.
