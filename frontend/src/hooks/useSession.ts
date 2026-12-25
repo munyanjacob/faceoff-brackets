@@ -2,25 +2,22 @@ import { useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { authService } from "@/services";
 
+/**
+ * Who is signed in. `session` is null until the stored sign-in has been checked,
+ * and while it can't be. `signedIn` only tells whether there is a sign-in in this
+ * browser, so it is true meanwhile.
+ */
 export function useSession() {
   const [session, setSession] = useState<Session | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [signedIn, setSignedIn] = useState(false);
 
   useEffect(() => {
-    let active = true;
-    const unsubscribe = authService.onAuthStateChange((next) => {
-      if (active) setSession(next);
-    });
-    authService.getSession().then((next) => {
-      if (!active) return;
+    setSignedIn(authService.hasStoredSignIn());
+    return authService.onAuthStateChange((next, hasSignIn) => {
       setSession(next);
-      setLoading(false);
+      setSignedIn(hasSignIn);
     });
-    return () => {
-      active = false;
-      unsubscribe();
-    };
   }, []);
 
-  return { session, loading };
+  return { session, signedIn };
 }

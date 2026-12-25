@@ -3,18 +3,60 @@ import { isFinal } from "./signInCheck.ts";
 /** Supabase's client compares the times again just after this, so allow for the delay. */
 const MARGIN_MS = 10_000;
 
+/**
+ * How long Supabase may take to answer a renewal. Its client starts no new try
+ * after about 30 seconds, but would wait for a single answer without a limit.
+ */
+const RENEWAL_LIMIT_MS = 15_000;
+
+/** Signing out must be quick. This browser is signed out without an answer too. */
+const SIGN_OUT_LIMIT_MS = 2_000;
+
 /** Whether a request to Supabase renews the stored sign-in, rather than signing someone in. */
 export function isRenewal(url: string): boolean {
   return url.includes("/auth/v1/token?grant_type=refresh_token");
 }
 
+/** After how long a request to Supabase is given up, if there is a limit. */
+export function requestLimit(url: string): number | undefined {
+  if (isRenewal(url)) return RENEWAL_LIMIT_MS;
+  return url.includes("/auth/v1/logout") ? SIGN_OUT_LIMIT_MS : undefined;
+}
+
 /** Whether the stored sign-in can still be used without renewing it. */
-function isUsable(stored: string | null, now: number): boolean {
+export function isUsable(stored: string | null, now: number): boolean {
   try {
     return JSON.parse(stored ?? "").expires_at * 1000 - MARGIN_MS > now;
   } catch {
     return false;
   }
+}
+
+function refreshToken(json: unknown): unknown {
+  try {
+    return typeof json === "string" ? JSON.parse(json).refresh_token : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The answer to a renewal that is no longer needed, or null if it has to be sent.
+ *
+ * While Supabase's client keeps trying to renew a sign-in, the person can sign
+ * out or in again. Everything else that asks the client would wait until it
+ * gives up. This answer makes it stop, and isn't JSON so that nothing takes it
+ * for a rejection by Supabase.
+ */
+export function unneededRenewal(
+  body: unknown,
+  stored: string | null,
+  now: number,
+): Response | null {
+  if (stored !== null && refreshToken(stored) === refreshToken(body)) return null;
+  // The client would delete a newer sign-in that has expired as well, but not after a 503.
+  const status = stored === null || isUsable(stored, now) ? 400 : 503;
+  return new Response("The sign-in to renew is no longer stored", { status });
 }
 
 /** Whether an answer renews the sign-in or says that it is no longer valid. */

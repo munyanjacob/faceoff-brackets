@@ -230,8 +230,11 @@ export function createMockTransport(getCaller: CallerResolver): ApiTransport {
       });
     },
 
-    async getBracket(bracketId: string): Promise<BracketDetail> {
-      const caller = await getCaller();
+    async getBracket(
+      bracketId: string,
+      { asCaller } = { asCaller: false },
+    ): Promise<BracketDetail> {
+      const caller = asCaller ? await getCaller() : null;
       return withSweep((db) => {
         const bracket = db.brackets.find((b) => b.id === bracketId);
         if (!bracket) fail("NOT_FOUND", "This bracket no longer exists.", 404);

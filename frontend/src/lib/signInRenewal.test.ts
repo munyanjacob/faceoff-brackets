@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createClient } from "@supabase/supabase-js";
 import { meansNotSignedIn } from "./signInCheck.ts";
-import { isRenewal, renewalAnswer } from "./signInRenewal.ts";
+import { isRenewal, renewalAnswer, requestLimit, unneededRenewal } from "./signInRenewal.ts";
 
 const NOW = Date.UTC(2026, 0, 1);
 const json = (status: number) => Response.json({ msg: "reason" }, { status });
@@ -83,8 +83,10 @@ function clientWith(...answers: (() => Response)[]) {
       },
     },
     global: {
-      fetch: async (input) => {
+      fetch: async (input, init) => {
         if (!isRenewal(String(input))) return Response.json({ id: "u" });
+        const unneeded = unneededRenewal(init?.body, store.get("key") ?? null, Date.now());
+        if (unneeded) return unneeded;
         const answer = answers.shift();
         assert.ok(answer);
         return renewalAnswer(answer(), store.get("key") ?? null, Date.now());
@@ -114,4 +116,48 @@ test("a rejected renewal: Supabase's client deletes the sign-in", async () => {
   assert.equal(meansNotSignedIn(error), true);
   assert.equal(store.has("key"), false);
   assert.ok(events.includes("SIGNED_OUT"));
+});
+
+const body = (token: string) => JSON.stringify({ refresh_token: token });
+
+test("a renewal is sent if the sign-in to renew is still stored", () => {
+  assert.equal(unneededRenewal(body("old"), EXPIRED, NOW), null);
+  assert.equal(unneededRenewal(body("old"), session(60), NOW), null);
+});
+
+test("a renewal is not sent once the sign-in is gone or replaced", () => {
+  assert.equal(unneededRenewal(body("old"), null, NOW)?.status, 400);
+  assert.equal(unneededRenewal(body("other"), session(3600), NOW)?.status, 400);
+  // After a 400, Supabase's client would delete this one, which can still be renewed.
+  assert.equal(unneededRenewal(body("other"), EXPIRED, NOW)?.status, 503);
+});
+
+test("signing out during a renewal: Supabase's client stops, and it isn't a rejection", async () => {
+  const { client, store } = clientWith(() => {
+    store.delete("key");
+    return json(500);
+  });
+  const { error } = await client.auth.getSession();
+  assert.ok(error);
+  assert.equal(meansNotSignedIn(error), false);
+});
+
+test("signing in during a renewal: Supabase's client keeps the new sign-in", async () => {
+  const next = session(3600, Date.now()).replace("old", "new");
+  const { client, store, events } = clientWith(() => {
+    store.set("key", next);
+    return json(500);
+  });
+  await client.auth.getSession();
+  assert.equal(store.get("key"), next);
+  assert.equal((await client.auth.getSession()).data.session?.refresh_token, "new");
+  assert.ok(!events.includes("SIGNED_OUT"));
+});
+
+test("only renewing and signing out have a time limit", () => {
+  const url = "https://x.supabase.co/auth/v1/";
+  assert.ok(requestLimit(url + "token?grant_type=refresh_token"));
+  assert.ok(requestLimit(url + "logout?scope=global"));
+  assert.equal(requestLimit(url + "token?grant_type=password"), undefined);
+  assert.equal(requestLimit(url + "user"), undefined);
 });

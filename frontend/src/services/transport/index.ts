@@ -1,14 +1,16 @@
-import { supabase } from "@/integrations/supabase/client";
+import { authService } from "../authService";
 import { createHttpTransport } from "./httpTransport";
 import { createMockTransport } from "./mockTransport";
 import type { ApiTransport, Caller } from "./types";
 
 const baseUrl = import.meta.env["VITE_API_BASE_URL"] as string | undefined;
 
-/** Resolves the caller from the Supabase session (the only auth source, §6). */
+/**
+ * Resolves the caller from the Supabase session (the only auth source, §6).
+ * Throws if there is a sign-in that can't be checked, so that nothing is sent.
+ */
 async function getCaller(): Promise<Caller | null> {
-  const { data } = await supabase.auth.getSession();
-  const session = data.session;
+  const session = await authService.getSession();
   if (!session) return null;
   return {
     userId: session.user.id,

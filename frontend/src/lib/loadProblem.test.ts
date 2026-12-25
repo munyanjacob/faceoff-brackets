@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { GENERIC_ERROR_MESSAGE, ServiceError } from "../services/serviceError.ts";
 import { loadProblem, shouldRetryRequest, type PageRequest } from "./loadProblem.ts";
+import { SIGN_IN_UNCHECKED, SIGN_IN_UNCHECKED_MESSAGE } from "./signInCheck.ts";
 
 const missing = new ServiceError("NOT_FOUND", "This bracket no longer exists.", 404);
 const broken = new ServiceError("INTERNAL", "The server is having trouble.", 500);
@@ -28,6 +29,14 @@ test("only a 404 is not retried, whatever its code", () => {
       [true, true, true, false],
     );
   }
+});
+
+test("a sign-in that couldn't be checked is not retried by itself", () => {
+  const unchecked = new ServiceError(SIGN_IN_UNCHECKED, SIGN_IN_UNCHECKED_MESSAGE, 0);
+  assert.equal(shouldRetryRequest(0, unchecked), false);
+  const problem = loadProblem([request({ error: unchecked })]);
+  assert.equal(problem?.kind, "failed");
+  assert.equal(problem?.message, SIGN_IN_UNCHECKED_MESSAGE);
 });
 
 test("a page that is loading or has its data has no problem", () => {

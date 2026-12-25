@@ -35,7 +35,8 @@ export type CallerResolver = () => Promise<Caller | null>;
 export interface ApiTransport {
   listMyBrackets(): Promise<BracketWithRounds[]>;
   createBracket(input: CreateBracketRequest): Promise<Bracket>;
-  getBracket(bracketId: string): Promise<BracketDetail>;
+  /** `viewerIsOwner` is always false unless `asCaller` is set, which needs the sign-in. */
+  getBracket(bracketId: string, options?: { asCaller: boolean }): Promise<BracketDetail>;
   listItems(bracketId: string): Promise<BracketItem[]>;
   addItem(bracketId: string, input: AddItemInput): Promise<BracketItem>;
   updateItem(bracketId: string, itemId: string, input: UpsertItemInput): Promise<BracketItem>;

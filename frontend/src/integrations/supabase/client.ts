@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
-import { isRenewal, renewalAnswer } from "@/lib/signInRenewal";
+import { isRenewal, renewalAnswer, requestLimit, unneededRenewal } from "@/lib/signInRenewal";
+import type { SignInStore } from "@/lib/storedSignIn";
 import type { Database } from "./types";
 
 function isNewSupabaseApiKey(value: string): boolean {
@@ -25,16 +26,42 @@ function createSupabaseFetch(supabaseKey: string, storedSignIn: () => string | n
     }
 
     headers.set("apikey", supabaseKey);
-    const response = await fetch(input, { ...init, headers });
     const url = input instanceof Request ? input.url : String(input);
+    if (isRenewal(url)) {
+      const answer = unneededRenewal(init?.body, storedSignIn(), Date.now());
+      if (answer) return answer;
+    }
+    const limit = requestLimit(url);
+    const response = await fetch(input, {
+      ...init,
+      headers,
+      ...(limit !== undefined && { signal: AbortSignal.timeout(limit) }),
+    });
     return isRenewal(url) ? renewalAnswer(response, storedSignIn(), Date.now()) : response;
   };
 }
 
+// Use import.meta.env for client-side (Vite build-time replacement)
+// Fall back to process.env for SSR (server-side rendering)
+function supabaseUrl(): string | undefined {
+  return import.meta.env["VITE_SUPABASE_URL"] || process.env["SUPABASE_URL"];
+}
+
+/**
+ * The client's own default. With another name, everyone would have to sign in
+ * again. The client's channel to the other tabs has the same name.
+ */
+function storageKeyFor(url: string): string {
+  return `sb-${new URL(url).hostname.split(".")[0]}-auth-token`;
+}
+
+// The browser's localStorage is the session store; there is none during SSR.
+function browserStorage(): Storage | undefined {
+  return typeof window === "undefined" ? undefined : localStorage;
+}
+
 function createSupabaseClient() {
-  // Use import.meta.env for client-side (Vite build-time replacement)
-  // Fall back to process.env for SSR (server-side rendering)
-  const SUPABASE_URL = import.meta.env["VITE_SUPABASE_URL"] || process.env["SUPABASE_URL"];
+  const SUPABASE_URL = supabaseUrl();
   const SUPABASE_PUBLISHABLE_KEY =
     import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] || process.env["SUPABASE_PUBLISHABLE_KEY"];
 
@@ -48,10 +75,8 @@ function createSupabaseClient() {
     throw new Error(message);
   }
 
-  // The browser's localStorage is the session store; there is none during SSR.
-  const storage = typeof window === "undefined" ? undefined : localStorage;
-  // The client's own default. With another name, everyone would have to sign in again.
-  const storageKey = `sb-${new URL(SUPABASE_URL).hostname.split(".")[0]}-auth-token`;
+  const storage = browserStorage();
+  const storageKey = storageKeyFor(SUPABASE_URL);
 
   return createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     global: {
@@ -68,6 +93,26 @@ function createSupabaseClient() {
     },
   });
 }
+
+/** The stored sign-in, for when the client can't be asked because it is busy renewing it. */
+export const signInStore: SignInStore = {
+  read() {
+    const url = supabaseUrl();
+    return url ? (browserStorage()?.getItem(storageKeyFor(url)) ?? null) : null;
+  },
+  remove() {
+    const url = supabaseUrl();
+    if (url) browserStorage()?.removeItem(storageKeyFor(url));
+  },
+  announce(event, session) {
+    const url = supabaseUrl();
+    if (!url) return;
+    // The client in every tab, including this one, passes this on to its listeners.
+    const channel = new BroadcastChannel(storageKeyFor(url));
+    channel.postMessage({ event, session });
+    channel.close();
+  },
+};
 
 let _supabase: ReturnType<typeof createSupabaseClient> | undefined;
 

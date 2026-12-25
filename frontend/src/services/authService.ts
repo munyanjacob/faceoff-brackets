@@ -1,5 +1,5 @@
 import type { Session, User } from "@supabase/supabase-js";
-import { supabase } from "@/integrations/supabase/client";
+import { signInStore, supabase } from "@/integrations/supabase/client";
 import { accountChangeListener } from "@/lib/accountChange";
 import { confirmationAddress } from "@/lib/returnPage";
 import {
@@ -9,6 +9,7 @@ import {
   SIGN_IN_UNCHECKED,
   SIGN_IN_UNCHECKED_MESSAGE,
 } from "@/lib/signInCheck";
+import { currentSession, endSession, hasSignIn } from "@/lib/storedSignIn";
 import { ServiceError, toServiceError } from "./serviceError";
 
 /** An answer that the next check returns without asking again. */
@@ -45,7 +46,10 @@ export const authService = {
         409,
       );
     }
-    if (data.session) return { message: null };
+    if (data.session) {
+      signInStore.announce("SIGNED_IN", data.session);
+      return { message: null };
+    }
     return { message: "Check your email to confirm your account before logging in." };
   },
 
@@ -55,6 +59,8 @@ export const authService = {
     if (error || !data.session) {
       throw new ServiceError("INVALID_CREDENTIALS", "Incorrect email or password.", 401);
     }
+    // While the client is still checking an earlier sign-in, it doesn't report this one.
+    signInStore.announce("SIGNED_IN", data.session);
     return { session: data.session };
   },
 
@@ -86,17 +92,35 @@ export const authService = {
     knownAnswer = { user };
   },
 
+  /**
+   * Signs out of this browser within a few seconds, also if Supabase can't be
+   * reached. If it can, the account is signed out on other devices too.
+   */
   async logout(): Promise<void> {
-    await supabase.auth.signOut();
+    await endSession(supabase.auth, signInStore);
   },
 
+  /**
+   * The sign-in to send with a request, renewed if needed; null means that
+   * nobody is signed in. Throws a `SIGN_IN_UNCHECKED` error if it can't be renewed.
+   */
   async getSession(): Promise<Session | null> {
-    const { data } = await supabase.auth.getSession();
-    return data.session;
+    return currentSession(supabase.auth, signInStore);
   },
 
-  onAuthStateChange(cb: (session: Session | null) => void): () => void {
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => cb(session));
+  /** Whether a sign-in is stored in this browser. It may not be valid any more. */
+  hasStoredSignIn(): boolean {
+    return signInStore.read() !== null;
+  },
+
+  /**
+   * Reports the session now and whenever it changes. It is null while it can't
+   * be renewed; `signedIn` is then still true.
+   */
+  onAuthStateChange(cb: (session: Session | null, signedIn: boolean) => void): () => void {
+    const { data } = supabase.auth.onAuthStateChange((event, session) =>
+      cb(session, hasSignIn(event, session, signInStore.read())),
+    );
     return () => data.subscription.unsubscribe();
   },
 
