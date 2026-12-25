@@ -1,6 +1,5 @@
-import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
-import { getSupabaseAnonKey, getSupabaseUrl } from "@/lib/supabase/env";
+import { createSessionClient } from "@/lib/supabase/session-client";
 
 /**
  * Creates a Supabase client for use on the server (Server Components and
@@ -17,25 +16,19 @@ import { getSupabaseAnonKey, getSupabaseUrl } from "@/lib/supabase/env";
 export async function createClient() {
   const cookieStore = await cookies();
 
-  return createServerClient(
-    getSupabaseUrl(),
-    getSupabaseAnonKey(),
-    {
-      cookies: {
-        getAll() {
-          return cookieStore.getAll();
-        },
-        setAll(cookiesToSet) {
-          try {
-            cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options)
-            );
-          } catch {
-            // Called from a Server Component — cookies can't be set here.
-            // Ignorable as long as src/proxy.ts refreshes the session.
-          }
-        },
-      },
-    }
-  );
+  return createSessionClient({
+    getAll() {
+      return cookieStore.getAll();
+    },
+    setAll(cookiesToSet) {
+      try {
+        cookiesToSet.forEach(({ name, value, options }) =>
+          cookieStore.set(name, value, options)
+        );
+      } catch {
+        // Called from a Server Component — cookies can't be set here.
+        // Ignorable as long as src/proxy.ts refreshes the session.
+      }
+    },
+  });
 }

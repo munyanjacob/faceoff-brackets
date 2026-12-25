@@ -5,6 +5,7 @@ import {
   type UserResponse,
 } from "@supabase/supabase-js";
 import { createSupabaseAnonClient } from "@/lib/supabase/env";
+import { isRejectionStatus } from "@/lib/supabase/session-client";
 
 // Bearer-token auth verification for the new REST API surface (issue #50,
 // docs/openapi.yaml, docs/frontend-rework-specification.md §6).
@@ -61,14 +62,7 @@ export class SignInCheckError extends Error {
 /** Whether Supabase answered that nobody is signed in, or rejected the sign-in. */
 function meansSignedOut(error: AuthError): boolean {
   if (isAuthSessionMissingError(error)) return true;
-  // 408 (timeout) and 429 (too many requests) say nothing about the sign-in.
-  return (
-    isAuthApiError(error) &&
-    error.status >= 400 &&
-    error.status < 500 &&
-    error.status !== 408 &&
-    error.status !== 429
-  );
+  return isAuthApiError(error) && isRejectionStatus(error.status);
 }
 
 /**

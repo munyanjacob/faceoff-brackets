@@ -1,5 +1,6 @@
 "use server";
 
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
@@ -16,7 +17,17 @@ export async function logout(): Promise<void> {
   // clear - e.g. a stale tab, a double submit, or an already-expired
   // session - so there's nothing to branch on here. Either way the visitor
   // ends up signed out and redirected to /login.
-  await supabase.auth.signOut();
+  const { error } = await supabase.auth.signOut();
+
+  // An expired sign-in is renewed before it is signed out. If Supabase can't
+  // renew it, the client keeps the cookies (see `createSessionClient`), but
+  // someone who logs out must not stay signed in.
+  if (error) {
+    const cookieStore = await cookies();
+    for (const { name } of cookieStore.getAll()) {
+      if (/^sb-.+-auth-token(\.\d+)?$/.test(name)) cookieStore.delete(name);
+    }
+  }
 
   // Deliberately outside any try/catch: redirect() works by throwing, and a
   // surrounding catch would swallow the navigation.
