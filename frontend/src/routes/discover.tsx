@@ -15,6 +15,8 @@ export const Route = createFileRoute("/discover")({
       twitterCard: "summary_large_image",
     }),
   }),
+  // Part of the main bundle, so that a link to this page also opens it offline.
+  codeSplitGroupings: [],
   component: Discover,
 });
 

@@ -18,6 +18,8 @@ export const Route = createFileRoute("/brackets/$bracketId/tree")({
       description: "Every round of the tournament, from the opening matchups to the champion.",
     }),
   }),
+  // Part of the main bundle, so that a link to this page also opens it offline.
+  codeSplitGroupings: [],
   component: TreePage,
 });
 
