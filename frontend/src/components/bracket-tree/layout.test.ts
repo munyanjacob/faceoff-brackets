@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { BracketItem, BracketTreeRound, MatchupCell } from "@/services";
-import { contendersOf, fillRounds, twoSidedColumns } from "./layout.ts";
+import { contendersOf, fillRounds, matchupRoute, twoSidedColumns } from "./layout.ts";
 
 function item(index: number): BracketItem {
   return {
@@ -144,6 +144,23 @@ test("a finished matchup keeps its order whoever won", () => {
     );
     assert.equal(contenders.find((c) => c.outcome === "winner")!.name, winner.title);
   }
+});
+
+test("undecided matchups open the voting page, decided ones their result", () => {
+  const voting = "/brackets/$bracketId/matchups/$matchupId";
+  const result = `${voting}/result`;
+  const [itemA, itemB] = [item(1), item(2)];
+  const matchupId = "m";
+
+  assert.equal(matchupRoute({ kind: "active", matchupId, itemA, itemB }), voting);
+  assert.equal(
+    matchupRoute({ kind: "active", matchupId, itemA, itemB, isTieBreaker: true }),
+    voting,
+  );
+  assert.equal(matchupRoute({ kind: "pending", matchupId, itemA, itemB }), voting);
+  assert.equal(matchupRoute({ kind: "completed", matchupId, winner: itemA, loser: itemB }), result);
+  assert.equal(matchupRoute({ kind: "bye", matchupId, advancingItem: itemA }), result);
+  assert.equal(matchupRoute({ kind: "upcoming", label: "Final" }), null);
 });
 
 test("byes, open matchups and unknown contenders", () => {

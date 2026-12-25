@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { resultsService, type BracketItem } from "@/services";
@@ -36,22 +36,31 @@ function Card({ item, votes, winner }: { item: BracketItem; votes: number; winne
 
 function ResultPage() {
   const { bracketId, matchupId } = Route.useParams();
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, isFetching, isFetchedAfterMount } = useQuery({
     queryKey: queryKeys.matchupResult(bracketId, matchupId),
     queryFn: () => resultsService.getMatchupResult(bracketId, matchupId),
   });
+
+  // A cached "not completed" may be out of date, and is kept when refreshing it
+  // fails, so only an answer received since this page opened counts.
+  const notCompleted = data?.kind === "not_completed";
+  if (notCompleted && isFetchedAfterMount && !isFetching && !isError) {
+    return (
+      <Navigate
+        to="/brackets/$bracketId/matchups/$matchupId"
+        params={{ bracketId, matchupId }}
+        replace
+      />
+    );
+  }
 
   return (
     <div className="mx-auto max-w-4xl px-4 pb-24 pt-10">
       <p className="label-kicker">Result</p>
       <h1 className="text-stencil mt-3 text-4xl">Matchup result</h1>
 
-      {isLoading && <p className="mt-8 text-sm text-muted-foreground">Loading…</p>}
-
-      {data?.kind === "not_completed" && (
-        <p className="arena-panel mt-8 p-6 text-muted-foreground">
-          This matchup hasn't finished yet.
-        </p>
+      {(isLoading || (notCompleted && !isError)) && (
+        <p className="mt-8 text-sm text-muted-foreground">Loading…</p>
       )}
 
       {data?.kind === "bye" && (
