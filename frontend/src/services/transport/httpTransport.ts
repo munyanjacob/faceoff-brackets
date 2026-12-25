@@ -95,6 +95,10 @@ export function createHttpTransport(baseUrl: string, getCaller: CallerResolver):
     updateSchedule: (bracketId, input: UpdateScheduleRequest) =>
       request<Bracket>(`/brackets/${bracketId}/schedule`, { method: "PATCH", json: input }),
     publish: (bracketId) => request<Bracket>(`/brackets/${bracketId}/publish`, { method: "POST" }),
+    removeComment: (bracketId, matchupId, commentId) =>
+      request<void>(`/brackets/${bracketId}/matchups/${matchupId}/comments/${commentId}`, {
+        method: "DELETE",
+      }),
     getVotableMatchups: (bracketId) =>
       request<VotableMatchupsResponse>(`/brackets/${bracketId}/matchups`),
     getMatchup: (bracketId, matchupId) =>

@@ -43,6 +43,7 @@ A registered user can:
 - Choose immediate or scheduled start
 - Publish the bracket
 - View live voting results
+- Remove any voter's comment on their own bracket
 - View completed rounds and the eventual winner
 
 ### Voter
@@ -127,6 +128,8 @@ A voter can submit:
 - Vote + comment
 
 While a matchup is open, its voting page shows the comments left so far, grouped by the item each voter chose, newest first. Everyone who can open the matchup sees them, before voting and without signing in. The page doesn't show who wrote a comment, or how many votes each item has until the visitor has voted. Once the matchup is finished, its comments are on the result page.
+
+The bracket's creator can remove any comment on their own bracket, on the voting page or the result page, at any time. Removing a comment is permanent and leaves no note in its place. The vote it came with still counts, and the voter can't vote again or add another comment to it.
 
 Do not implement comment replies, likes, profiles, or elaborate discussion features in the MVP.
 
@@ -398,7 +401,7 @@ Multi-item matchups
 Comment replies
 Comment likes
 Chat
-Advanced moderation
+Moderation beyond the creator removing a comment (such as reports, bans or word filters)
 Custom bracket themes
 External embeds
 

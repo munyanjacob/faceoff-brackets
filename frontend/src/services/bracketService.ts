@@ -27,4 +27,6 @@ export const bracketService = {
   updateSchedule: (bracketId: string, input: UpdateScheduleRequest): Promise<Bracket> =>
     transport.updateSchedule(bracketId, input),
   publish: (bracketId: string): Promise<Bracket> => transport.publish(bracketId),
+  removeComment: (bracketId: string, matchupId: string, commentId: string): Promise<void> =>
+    transport.removeComment(bracketId, matchupId, commentId),
 };

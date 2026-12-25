@@ -377,6 +377,22 @@ export function createMockTransport(getCaller: CallerResolver): ApiTransport {
       });
     },
 
+    async removeComment(bracketId: string, matchupId: string, commentId: string): Promise<void> {
+      const caller = await requireCaller(getCaller);
+      withSweep((db) => {
+        const bracket = db.brackets.find(
+          (b) => b.id === bracketId && b.creatorId === caller.userId,
+        );
+        if (!bracket) fail("NOT_FOUND", "This bracket no longer exists.", 404);
+        const matchup = db.matchups.find((m) => m.id === matchupId);
+        const round = db.rounds.find((r) => r.id === matchup?.roundId && r.bracketId === bracketId);
+        const vote = round && db.votes.find((v) => v.id === commentId && v.matchupId === matchupId);
+        if (!vote) fail("NOT_FOUND", "This comment no longer exists.", 404);
+        // Only the comment goes; the vote still counts.
+        vote.comment = null;
+      });
+    },
+
     async getVotableMatchups(bracketId: string): Promise<VotableMatchupsResponse> {
       return withSweep((db) => {
         const bracket = db.brackets.find((b) => b.id === bracketId);
