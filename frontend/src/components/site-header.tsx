@@ -21,6 +21,8 @@ export function SiteHeader() {
       await queryClient.cancelQueries();
       queryClient.clear();
       await authService.logout();
+      // Again, for anything started on the page while signing out.
+      queryClient.clear();
       // The user has just been asked, so the page must not ask again.
       navigate({ to: "/auth", replace: true, ignoreBlocker: true });
     } finally {
