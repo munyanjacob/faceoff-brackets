@@ -340,6 +340,87 @@ describe.runIf(hasLiveDatabase)(
       expect(body.voter).toEqual({ kind: "eligible", existingVoteItemId: null });
     });
 
+    it("shows an open matchup's comments from both phases, newest first, to a signed-out visitor who can't vote, with nothing that identifies the voters", async () => {
+      const bracket = await makeBracket("Detail E2E - comments", "ACCOUNT_REQUIRED");
+      const items = await makeItems(bracket.id, 2);
+      const round = await prisma.round.create({
+        data: {
+          bracketId: bracket.id,
+          roundNumber: 1,
+          durationMinutes: 60,
+          status: "ACTIVE",
+          startsAt: new Date(Date.now() - 2 * 60 * 60_000),
+          endsAt: new Date(Date.now() - 60 * 60_000),
+        },
+      });
+      const matchup = await prisma.matchup.create({
+        data: {
+          roundId: round.id,
+          itemAId: items[0].id,
+          itemBId: items[1].id,
+          status: "TIE_BREAKER",
+          tieBreakerEndsAt: new Date(Date.now() + 30 * 60_000),
+        },
+      });
+      const anonymousVoterIdentifier = randomUUID();
+      const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000);
+      const vote = { matchupId: matchup.id, itemId: items[0].id };
+      await prisma.vote.createMany({
+        data: [
+          { ...vote, userId: voterProfileId, comment: "original", createdAt: at(90) },
+          {
+            ...vote,
+            userId: voterProfileId,
+            comment: "tie-breaker",
+            phase: "TIE_BREAKER",
+            createdAt: at(5),
+          },
+          {
+            ...vote,
+            itemId: items[1].id,
+            anonymousVoterIdentifier,
+            comment: "<b>other side</b>",
+            createdAt: at(80),
+          },
+          { ...vote, anonymousVoterIdentifier: randomUUID(), createdAt: at(70) },
+        ],
+      });
+
+      const response = await GET(
+        requestFor(bracket.id, matchup.id),
+        ctx(bracket.id, matchup.id)
+      );
+      const text = await response.text();
+      const body = JSON.parse(text);
+
+      expect(body.voter).toEqual({
+        kind: "blocked",
+        message: "Sign in to vote on this bracket.",
+      });
+      expect(
+        body.comments.map((c: { itemId: string; comment: string }) => [c.itemId, c.comment])
+      ).toEqual([
+        [items[0].id, "tie-breaker"],
+        [items[1].id, "<b>other side</b>"],
+        [items[0].id, "original"],
+      ]);
+      for (const comment of body.comments) {
+        expect(Object.keys(comment).sort()).toEqual(["comment", "createdAt", "id", "itemId"]);
+      }
+      expect(text).not.toContain(voterProfileId);
+      expect(text).not.toContain(anonymousVoterIdentifier);
+
+      await prisma.matchup.update({
+        where: { id: matchup.id },
+        data: { status: "COMPLETED", winnerItemId: items[0].id },
+      });
+      const finished = await GET(
+        requestFor(bracket.id, matchup.id),
+        ctx(bracket.id, matchup.id)
+      );
+      expect((await finished.json()).comments).toEqual([]);
+    });
+
     it("applies CORS headers to the response", async () => {
       const bracket = await makeBracket("Detail E2E - cors");
       const items = await makeItems(bracket.id, 2);

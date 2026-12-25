@@ -42,6 +42,7 @@ export interface ApiTransport {
   updateRoundDuration(bracketId: string, input: UpdateRoundDurationRequest): Promise<Bracket>;
   updateSchedule(bracketId: string, input: UpdateScheduleRequest): Promise<Bracket>;
   publish(bracketId: string): Promise<Bracket>;
+  removeComment(bracketId: string, matchupId: string, commentId: string): Promise<void>;
   getVotableMatchups(bracketId: string): Promise<VotableMatchupsResponse>;
   getMatchup(bracketId: string, matchupId: string): Promise<MatchupVotingView>;
   castVote(matchupId: string, input: CastVoteRequest): Promise<CastVoteResponse>;

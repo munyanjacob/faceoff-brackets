@@ -32,6 +32,7 @@ import type {
   DiscoverResponse,
   DiscoverRow,
   MatchupCell,
+  MatchupComment,
   MatchupResult,
   MatchupSummary,
   MatchupVotingView,
@@ -92,6 +93,13 @@ function toSummary(db: Db, matchup: MatchupRow): MatchupSummary {
     itemA: item(db, matchup.itemAId)!,
     itemB: item(db, matchup.itemBId),
   };
+}
+
+/** The matchup's comments from both voting phases, oldest first. */
+function commentsOf(db: Db, matchupId: string): MatchupComment[] {
+  return db.votes
+    .filter((v) => v.matchupId === matchupId && v.comment)
+    .map((v) => ({ id: v.id, comment: v.comment!, itemId: v.itemId, createdAt: v.createdAt }));
 }
 
 /** Maps a matchup row to its MatchupCell variant for the tree view (§9.6 of the spec). */
@@ -369,6 +377,22 @@ export function createMockTransport(getCaller: CallerResolver): ApiTransport {
       });
     },
 
+    async removeComment(bracketId: string, matchupId: string, commentId: string): Promise<void> {
+      const caller = await requireCaller(getCaller);
+      withSweep((db) => {
+        const bracket = db.brackets.find(
+          (b) => b.id === bracketId && b.creatorId === caller.userId,
+        );
+        if (!bracket) fail("NOT_FOUND", "This bracket no longer exists.", 404);
+        const matchup = db.matchups.find((m) => m.id === matchupId);
+        const round = db.rounds.find((r) => r.id === matchup?.roundId && r.bracketId === bracketId);
+        const vote = round && db.votes.find((v) => v.id === commentId && v.matchupId === matchupId);
+        if (!vote) fail("NOT_FOUND", "This comment no longer exists.", 404);
+        // Only the comment goes; the vote still counts.
+        vote.comment = null;
+      });
+    },
+
     async getVotableMatchups(bracketId: string): Promise<VotableMatchupsResponse> {
       return withSweep((db) => {
         const bracket = db.brackets.find((b) => b.id === bracketId);
@@ -446,6 +470,10 @@ export function createMockTransport(getCaller: CallerResolver): ApiTransport {
                 existingVoteItemId: existing ? existing.itemId : null,
                 voteCounts: existing ? counts : null,
               },
+          comments:
+            matchup.status === "ACTIVE" || matchup.status === "TIE_BREAKER"
+              ? commentsOf(db, matchupId).reverse()
+              : [],
         };
       });
     },
@@ -535,14 +563,7 @@ export function createMockTransport(getCaller: CallerResolver): ApiTransport {
           loser: item(db, loserId)!,
           loserVoteCount: counts[loserId] ?? 0,
           decidedByTieBreaker,
-          comments: db.votes
-            .filter((v) => v.matchupId === matchupId && v.comment)
-            .map((v) => ({
-              id: v.id,
-              comment: v.comment!,
-              itemId: v.itemId,
-              createdAt: v.createdAt,
-            })),
+          comments: commentsOf(db, matchupId),
         };
       });
     },

@@ -350,7 +350,10 @@ paths:
         (bearer token if signed in, else the `voter_id` cookie if present)
         to report whether they're blocked from voting, whether they've
         already voted (and on what), and — only once they've voted — both
-        items' current vote counts.
+        items' current vote counts. While the matchup is open for voting,
+        everyone also gets the comments left on it so far, before voting and
+        even if they're blocked from voting. Nothing in the response
+        identifies who wrote a comment.
       security:
         - bearerAuth: []
         - {}
@@ -362,6 +365,37 @@ paths:
               schema: { $ref: "#/components/schemas/MatchupVotingView" }
         "404":
           description: Matchup doesn't exist, or doesn't belong to this bracket.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /brackets/{bracketId}/matchups/{matchupId}/comments/{commentId}:
+    parameters:
+      - $ref: "#/components/parameters/BracketId"
+      - $ref: "#/components/parameters/MatchupId"
+      - name: commentId
+        in: path
+        required: true
+        description: The comment's `MatchupComment.id`.
+        schema: { type: string, format: uuid }
+    delete:
+      tags: [brackets]
+      operationId: removeMatchupComment
+      summary: Remove a voter's comment
+      description: >
+        For the bracket's creator only, whatever the matchup's status.
+        Permanently deletes the comment's text. The vote it came with still
+        counts, and the voter can't vote again or add another comment to it.
+        Removing a comment that was already removed also returns `204`.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Removed. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: >
+            Bracket doesn't exist or isn't owned by the caller (the two are
+            indistinguishable), or the comment doesn't belong to this matchup
+            and bracket.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -772,7 +806,7 @@ components:
 
     MatchupVotingView:
       type: object
-      required: [matchup, bracketTitle, voter]
+      required: [matchup, bracketTitle, voter, comments]
       properties:
         matchup: { $ref: "#/components/schemas/MatchupSummary" }
         bracketTitle: { type: string }
@@ -787,6 +821,14 @@ components:
             active countdown yet (e.g. a PENDING matchup in a SCHEDULED
             bracket's round 1, before the round has an endsAt).
         voter: { $ref: "#/components/schemas/VoterContext" }
+        comments:
+          type: array
+          description: >
+            Comments left with votes on this matchup, newest first, from both
+            the original vote and a tie-breaker. Visible before voting. Empty
+            unless the matchup is ACTIVE or TIE_BREAKER; a finished matchup's
+            comments are in `MatchupResult`.
+          items: { $ref: "#/components/schemas/MatchupComment" }
 
     CastVoteRequest:
       type: object

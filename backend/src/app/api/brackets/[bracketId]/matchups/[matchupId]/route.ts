@@ -48,6 +48,11 @@ import { currentVoterLookupKey } from "@/app/brackets/[id]/voter-identity";
 // computed (two `prisma.vote.count` calls) once the caller already has an
 // existing vote on this matchup+phase, so a voter who hasn't voted yet never
 // even triggers the query, let alone sees the counts.
+//
+// `comments`: shown to everyone while voting is open, including visitors who
+// haven't voted or can't (issue #104). Selected column by column so a vote's
+// `userId`/`anonymousVoterIdentifier` never reach the response. Both phases
+// are included, with no `phase` field that would hint at who wrote what.
 
 type RouteParams = {
   params: Promise<{ bracketId: string; matchupId: string }>;
@@ -117,6 +122,15 @@ async function handleGetMatchup(
     existingVoteItemId = existingVote?.itemId ?? null;
   }
 
+  const isOpen = matchup.status === "ACTIVE" || isTieBreaker;
+  const comments = isOpen
+    ? await prisma.vote.findMany({
+        where: { matchupId: matchup.id, comment: { not: null } },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { id: true, itemId: true, comment: true, createdAt: true },
+      })
+    : [];
+
   const voterContext = determineVoterContext(
     bracket.votingRequirement,
     Boolean(userId),
@@ -164,6 +178,7 @@ async function handleGetMatchup(
     isTieBreaker,
     countdownEndsAt,
     voter,
+    comments,
   });
 }
 

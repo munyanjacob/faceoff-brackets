@@ -1,6 +1,8 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { RemoveComment } from "@/components/remove-comment";
 import { Button } from "@/components/ui/button";
+import { useCommentRemoval } from "@/hooks/useCommentRemoval";
 import { resultsService, type BracketItem } from "@/services";
 import { pageMeta } from "@/lib/pageMeta";
 import { queryKeys } from "@/lib/queryKeys";
@@ -36,22 +38,33 @@ function Card({ item, votes, winner }: { item: BracketItem; votes: number; winne
 
 function ResultPage() {
   const { bracketId, matchupId } = Route.useParams();
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, isFetching, isFetchedAfterMount } = useQuery({
     queryKey: queryKeys.matchupResult(bracketId, matchupId),
     queryFn: () => resultsService.getMatchupResult(bracketId, matchupId),
   });
+
+  const removal = useCommentRemoval(bracketId, matchupId);
+
+  // A cached "not completed" may be out of date, and is kept when refreshing it
+  // fails, so only an answer received since this page opened counts.
+  const notCompleted = data?.kind === "not_completed";
+  if (notCompleted && isFetchedAfterMount && !isFetching && !isError) {
+    return (
+      <Navigate
+        to="/brackets/$bracketId/matchups/$matchupId"
+        params={{ bracketId, matchupId }}
+        replace
+      />
+    );
+  }
 
   return (
     <div className="mx-auto max-w-4xl px-4 pb-24 pt-10">
       <p className="label-kicker">Result</p>
       <h1 className="text-stencil mt-3 text-4xl">Matchup result</h1>
 
-      {isLoading && <p className="mt-8 text-sm text-muted-foreground">Loading…</p>}
-
-      {data?.kind === "not_completed" && (
-        <p className="arena-panel mt-8 p-6 text-muted-foreground">
-          This matchup hasn't finished yet.
-        </p>
+      {(isLoading || (notCompleted && !isError)) && (
+        <p className="mt-8 text-sm text-muted-foreground">Loading…</p>
       )}
 
       {data?.kind === "bye" && (
@@ -73,22 +86,35 @@ function ResultPage() {
           </div>
 
           <section className="mt-10">
-            <h2 className="text-stencil text-xl">Voter comments</h2>
+            <h2 tabIndex={-1} className="text-stencil text-xl outline-none">
+              Voter comments
+            </h2>
             {data.comments.length === 0 ? (
               <p className="mt-3 text-sm text-muted-foreground">No comments on this matchup.</p>
             ) : (
               <ul className="mt-4 space-y-3">
                 {data.comments.map((comment) => (
-                  <li key={comment.id} className="arena-panel p-4">
-                    <p className="text-sm">{comment.comment}</p>
+                  <li key={comment.id} className="arena-panel break-words p-4">
+                    <p id={`comment-${comment.id}`} className="text-sm">
+                      {comment.comment}
+                    </p>
                     <p className="mt-2 text-xs text-muted-foreground">
                       voted{" "}
                       {comment.itemId === data.winner.id ? data.winner.title : data.loser.title}
                     </p>
+                    {removal.canRemove && (
+                      <RemoveComment
+                        textId={`comment-${comment.id}`}
+                        onRemove={() => removal.remove(comment.id)}
+                      />
+                    )}
                   </li>
                 ))}
               </ul>
             )}
+            <p role="status" className="sr-only">
+              {removal.status}
+            </p>
           </section>
         </>
       )}
