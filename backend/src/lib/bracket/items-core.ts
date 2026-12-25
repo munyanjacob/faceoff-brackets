@@ -66,9 +66,9 @@ type AddItemOutcome =
 /**
  * Order mirrors both entry points exactly: DRAFT status (409/`NOT_DRAFT`)
  * -> form validation (400) -> ID already used, if one was sent -> image
- * upload, if any (502/`IMAGE_UPLOAD_FAILED`) -> create. Only a validated, non-null `image`
- * triggers an upload; a rejected title never reaches this (validation ran
- * first), so a bad title can never trigger a needless upload.
+ * upload, if any (502/`IMAGE_UPLOAD_FAILED`) -> create. Only a validated,
+ * non-null `image` triggers an upload; a rejected title never reaches this
+ * (validation ran first), so a bad title can never trigger a needless upload.
  *
  * A caller that sends an `id` can safely repeat the request (issue #97): the
  * saved item comes back as it is now, whatever else the repeat contains.
