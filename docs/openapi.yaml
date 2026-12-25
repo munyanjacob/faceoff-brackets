@@ -142,13 +142,27 @@ paths:
       tags: [items]
       operationId: addBracketItem
       summary: Add an item to a draft bracket
+      description: >
+        Send an `id` to make the request safe to repeat, for example when the
+        reply was lost. While an item with that `id` exists in this bracket,
+        a repeat returns the saved item unchanged, even if the repeat has a
+        different title, description, or image. Without an `id`, every
+        request adds an item.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
         content:
           multipart/form-data:
-            schema: { $ref: "#/components/schemas/UpsertItemForm" }
+            schema: { $ref: "#/components/schemas/AddItemForm" }
       responses:
+        "200":
+          description: >
+            A repeat: this bracket already has an item with the sent `id`.
+            Returns that item as it is now. Nothing was added, changed, or
+            uploaded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BracketItem" }
         "201":
           description: Created.
           content:
@@ -158,11 +172,17 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: Bracket is no longer DRAFT.
+          description: >
+            Bracket is no longer DRAFT, or the sent `id` belongs to an item
+            in another bracket. Tell them apart by `code`.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
-              example: { code: "NOT_DRAFT", message: "This bracket is no longer a draft, so its items can't be changed." }
+              examples:
+                notDraft:
+                  value: { code: "NOT_DRAFT", message: "This bracket is no longer a draft, so its items can't be changed." }
+                itemIdConflict:
+                  value: { code: "ITEM_ID_CONFLICT", message: "This contender's ID is already in use. Add it again as a new contender." }
         "502":
           description: Image upload to storage failed.
           content:
@@ -725,6 +745,19 @@ components:
           type: string
           format: binary
           description: PNG, JPEG, or WebP, ≤5MB. Omit on update to keep the existing image.
+
+    AddItemForm:
+      allOf:
+        - $ref: "#/components/schemas/UpsertItemForm"
+        - type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+              description: >
+                Optional ID for the new item, chosen by the client. Case is
+                ignored; it is stored and returned in lowercase. Omit it and
+                the server creates one.
 
     UpdateRoundDurationRequest:
       type: object

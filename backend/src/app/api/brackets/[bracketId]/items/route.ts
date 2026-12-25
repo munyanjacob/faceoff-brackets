@@ -3,7 +3,10 @@ import { prisma } from "@/lib/prisma";
 import { requireOwnedBracket } from "@/lib/api/require-owned-bracket";
 import { preflightResponse, withCors } from "@/lib/api/cors";
 import { errorResponse, withErrorHandling } from "@/lib/api/errors";
-import { NOT_DRAFT_ITEMS_MESSAGE } from "@/lib/api/messages";
+import {
+  ITEM_ID_CONFLICT_MESSAGE,
+  NOT_DRAFT_ITEMS_MESSAGE,
+} from "@/lib/api/messages";
 import {
   addBracketItemCore,
   IMAGE_UPLOAD_ERROR,
@@ -42,8 +45,9 @@ import {
 //
 // Order of checks mirrors `addItem` exactly: auth (401) -> ownership (404,
 // indistinguishable from not-found per spec §4.9) -> DRAFT status (409,
-// `NOT_DRAFT`) -> form validation (400) -> image upload, if any (502,
-// `IMAGE_UPLOAD_FAILED`, per openapi.yaml) -> create.
+// `NOT_DRAFT`) -> form validation (400) -> ID already used (200 with the
+// saved item, or 409 `ITEM_ID_CONFLICT` for another bracket's) -> image
+// upload, if any (502, `IMAGE_UPLOAD_FAILED`, per openapi.yaml) -> create.
 
 type RouteParams = { params: Promise<{ bracketId: string }> };
 
@@ -92,6 +96,10 @@ export const POST = async (
         return errorResponse(400, "VALIDATION_ERROR", outcome.message);
       case "imageUploadFailed":
         return errorResponse(502, "IMAGE_UPLOAD_FAILED", IMAGE_UPLOAD_ERROR);
+      case "itemIdConflict":
+        return errorResponse(409, "ITEM_ID_CONFLICT", ITEM_ID_CONFLICT_MESSAGE);
+      case "alreadyAdded":
+        return NextResponse.json(outcome.item);
       case "created":
         return NextResponse.json(outcome.item, { status: 201 });
     }

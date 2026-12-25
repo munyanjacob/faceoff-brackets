@@ -471,6 +471,71 @@ describe.runIf(hasLiveDatabase)(
       });
       expect(leaked).toBeNull();
     });
+
+    function addWithId(id: string, title: string) {
+      currentUserId = ownerId;
+      return POST(
+        postRequest(draftBracketId, { title, id }, "Bearer token"),
+        paramsFor(draftBracketId)
+      );
+    }
+
+    it("adds one item for simultaneous requests with the same new id", async () => {
+      const id = randomUUID();
+
+      const responses = await Promise.all(
+        ["One", "Two", "Three", "Four"].map((title) => addWithId(id, title))
+      );
+
+      expect(responses.map((response) => response.status).sort()).toEqual([
+        200, 200, 200, 201,
+      ]);
+      const saved = await prisma.bracketItem.findMany({ where: { id } });
+      expect(saved).toHaveLength(1);
+      for (const response of responses) {
+        await expect(response.json()).resolves.toEqual(
+          JSON.parse(JSON.stringify(saved[0]))
+        );
+      }
+    });
+
+    it("treats upper and lower case as the same id, and adds it again once removed", async () => {
+      const id = randomUUID();
+
+      expect((await addWithId(id.toUpperCase(), "First")).status).toBe(201);
+      const repeat = await addWithId(id, "Second");
+      expect(repeat.status).toBe(200);
+      expect(await repeat.json()).toMatchObject({ id, title: "First" });
+
+      await prisma.bracketItem.delete({ where: { id } });
+      expect((await addWithId(id, "Third")).status).toBe(201);
+    });
+
+    it("gives the same 409 for an id used in another bracket, whoever owns that bracket", async () => {
+      const bodies = [];
+      for (const bracketId of [activeBracketId, otherOwnerBracketId]) {
+        const other = await prisma.bracketItem.create({
+          data: { bracketId, title: "Private title" },
+        });
+
+        const response = await addWithId(other.id, "Conflicting");
+
+        expect(response.status).toBe(409);
+        bodies.push(await response.text());
+        await expect(
+          prisma.bracketItem.findUnique({ where: { id: other.id } })
+        ).resolves.toEqual(other);
+      }
+      expect(bodies[0]).toBe(bodies[1]);
+      expect(JSON.parse(bodies[0])).toEqual({
+        code: "ITEM_ID_CONFLICT",
+        message:
+          "This contender's ID is already in use. Add it again as a new contender.",
+      });
+      expect(
+        await prisma.bracketItem.count({ where: { title: "Conflicting" } })
+      ).toBe(0);
+    });
   }
 );
 

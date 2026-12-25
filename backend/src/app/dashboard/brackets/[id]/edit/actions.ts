@@ -4,7 +4,10 @@ import { notFound, unstable_rethrow } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase/server";
-import { NOT_DRAFT_ITEMS_MESSAGE } from "@/lib/api/messages";
+import {
+  ITEM_ID_CONFLICT_MESSAGE,
+  NOT_DRAFT_ITEMS_MESSAGE,
+} from "@/lib/api/messages";
 import {
   addBracketItemCore,
   updateBracketItemCore,
@@ -82,6 +85,10 @@ export async function addItem(
         return { error: outcome.message };
       case "imageUploadFailed":
         return { error: IMAGE_UPLOAD_ERROR };
+      // The form sends no ID, so the next two don't happen in practice.
+      case "itemIdConflict":
+        return { error: ITEM_ID_CONFLICT_MESSAGE };
+      case "alreadyAdded":
       case "created":
         revalidatePath(`/dashboard/brackets/${bracket.id}/edit`);
         return { error: null };
