@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getAuthenticatedUserId } from "@/lib/api/auth";
+import { getAuthenticatedUserId, SignInCheckError } from "@/lib/api/auth";
 import { preflightResponse, withCors } from "@/lib/api/cors";
 import { errorResponse, withErrorHandling } from "@/lib/api/errors";
 import { BRACKET_NOT_FOUND_MESSAGE } from "@/lib/api/messages";
@@ -19,7 +19,9 @@ import { toWireBracket } from "@/lib/api/wire-bracket";
 // response the way it does on `/brackets/mine` or
 // `/brackets/{bracketId}/items`. When it resolves to this bracket's own
 // creator, `viewerIsOwner` is `true`; for every other caller (anonymous, or
-// signed in as someone else), it's `false`. `creator.displayName` is always
+// signed in as someone else), it's `false`. It's also `false` when Supabase
+// can't check the sign-in, so that this public page keeps working (issue
+// #125); the other endpoints that check a sign-in answer 500 then. `creator.displayName` is always
 // included - it's already public information (the same `creatorName` the
 // `/discover` endpoint exposes), not something that needs hiding from a
 // non-owner.
@@ -29,6 +31,16 @@ import { toWireBracket } from "@/lib/api/wire-bracket";
 // this endpoint's.
 
 type RouteParams = { params: Promise<{ bracketId: string }> };
+
+async function getViewerUserId(request: Request): Promise<string | null> {
+  try {
+    return await getAuthenticatedUserId(request);
+  } catch (error) {
+    if (!(error instanceof SignInCheckError)) throw error;
+    console.error("[api] showing the bracket as to a visitor:", error);
+    return null;
+  }
+}
 
 export const GET = async (
   request: Request,
@@ -46,7 +58,7 @@ export const GET = async (
       return errorResponse(404, "NOT_FOUND", BRACKET_NOT_FOUND_MESSAGE);
     }
 
-    const viewerUserId = await getAuthenticatedUserId(request);
+    const viewerUserId = await getViewerUserId(request);
     const viewerIsOwner =
       viewerUserId !== null && viewerUserId === bracket.creatorId;
 
