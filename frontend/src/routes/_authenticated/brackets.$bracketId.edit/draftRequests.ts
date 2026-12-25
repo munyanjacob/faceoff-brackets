@@ -28,7 +28,7 @@ export function draftRequestOptions(bracketId: string, kind: DraftRequestKind) {
     mutationKey: draftRequestKey(bracketId, kind),
     // A failure may be the only copy of the entered timing, so it has no time
     // limit. By default it is deleted 5 minutes after the creator leaves.
-    // `clearFinishedRequests` and signing out remove it instead.
+    // `clearFinishedRequests` and signing out or in remove it instead.
     gcTime: Infinity,
     // Offline, fail with a message instead of sending it once reconnected.
     networkMode: "always",

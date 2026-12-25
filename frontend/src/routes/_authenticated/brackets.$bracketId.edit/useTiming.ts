@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
-import { bracketService, ServiceError, toServiceError, type BracketDetail } from "@/services";
+import {
+  authService,
+  bracketService,
+  ServiceError,
+  toServiceError,
+  type BracketDetail,
+} from "@/services";
 import { queryKeys } from "@/lib/queryKeys";
 import {
   clearFinishedRequests,
@@ -23,6 +29,10 @@ export function useTiming(bracket: BracketDetail) {
   const fieldsRef = useRef<HTMLFieldSetElement>(null);
   // Null until something is edited, so an untouched panel follows the server.
   const [edited, setEdited] = useState<TimingForm | null>(null);
+
+  // This page stays open when someone signs out in another tab. The site header
+  // forgets the requests then, and this forgets the timing entered here.
+  useEffect(() => authService.onAccountChange(() => setEdited(null)), []);
 
   // Re-renders on every change; the requests may predate this visit to the page.
   useMutationState({ filters: { mutationKey: draftRequestKey(bracketId) } });

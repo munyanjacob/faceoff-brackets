@@ -1,5 +1,6 @@
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
+import { accountChangeListener } from "@/lib/accountChange";
 import { ServiceError } from "./serviceError";
 
 /**
@@ -46,6 +47,12 @@ export const authService = {
 
   onAuthStateChange(cb: (session: Session | null) => void): () => void {
     const { data } = supabase.auth.onAuthStateChange((_event, session) => cb(session));
+    return () => data.subscription.unsubscribe();
+  },
+
+  /** Calls back when someone signs out or in, in any tab of this browser. */
+  onAccountChange(cb: () => void): () => void {
+    const { data } = supabase.auth.onAuthStateChange(accountChangeListener(cb));
     return () => data.subscription.unsubscribe();
   },
 };
