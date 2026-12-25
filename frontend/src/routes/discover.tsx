@@ -1,7 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { LoadProblem } from "@/components/load-problem";
 import { StatusPill } from "@/components/status-pill";
 import { discoveryService, type DiscoverRow } from "@/services";
+import { loadProblem } from "@/lib/loadProblem";
 import { pageMeta } from "@/lib/pageMeta";
 import { queryKeys } from "@/lib/queryKeys";
 
@@ -43,16 +45,19 @@ function Section({ title, rows, empty }: { title: string; rows: DiscoverRow[]; e
 }
 
 function Discover() {
-  const { data, isLoading } = useQuery({
+  const query = useQuery({
     queryKey: queryKeys.discover(),
     queryFn: () => discoveryService.listPublic(),
   });
+  const { data } = query;
+  const problem = loadProblem([query]);
 
   return (
     <div className="mx-auto max-w-6xl px-4 pb-24 pt-10">
       <p className="label-kicker">Public brackets</p>
       <h1 className="text-stencil mt-3 text-4xl">Discover</h1>
-      {isLoading && <p className="mt-8 text-sm text-muted-foreground">Loading brackets…</p>}
+      {!data && !problem && <p className="mt-8 text-sm text-muted-foreground">Loading brackets…</p>}
+      <LoadProblem problem={problem} />
       {data && (
         <>
           <Section title="Starting soon" rows={data.recent} empty="Nothing scheduled yet." />

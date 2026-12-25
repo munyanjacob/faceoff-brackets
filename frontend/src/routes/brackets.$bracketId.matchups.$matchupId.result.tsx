@@ -1,9 +1,11 @@
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { LoadProblem } from "@/components/load-problem";
 import { RemoveComment } from "@/components/remove-comment";
 import { Button } from "@/components/ui/button";
 import { useCommentRemoval } from "@/hooks/useCommentRemoval";
 import { resultsService, type BracketItem } from "@/services";
+import { loadProblem } from "@/lib/loadProblem";
 import { pageMeta } from "@/lib/pageMeta";
 import { queryKeys } from "@/lib/queryKeys";
 
@@ -38,10 +40,12 @@ function Card({ item, votes, winner }: { item: BracketItem; votes: number; winne
 
 function ResultPage() {
   const { bracketId, matchupId } = Route.useParams();
-  const { data, isLoading, isError, isFetching, isFetchedAfterMount } = useQuery({
+  const query = useQuery({
     queryKey: queryKeys.matchupResult(bracketId, matchupId),
     queryFn: () => resultsService.getMatchupResult(bracketId, matchupId),
   });
+
+  const { data, isError, isFetching, isFetchedAfterMount } = query;
 
   const removal = useCommentRemoval(bracketId, matchupId);
 
@@ -58,14 +62,27 @@ function ResultPage() {
     );
   }
 
+  // Without a newer answer, a "not completed" leaves nothing to show.
+  const hasResult = data && !notCompleted;
+  const problem = loadProblem([hasResult ? query : { ...query, data: undefined }]);
+
   return (
     <div className="mx-auto max-w-4xl px-4 pb-24 pt-10">
       <p className="label-kicker">Result</p>
       <h1 className="text-stencil mt-3 text-4xl">Matchup result</h1>
 
-      {(isLoading || (notCompleted && !isError)) && (
-        <p className="mt-8 text-sm text-muted-foreground">Loading…</p>
-      )}
+      {!hasResult && !problem && <p className="mt-8 text-sm text-muted-foreground">Loading…</p>}
+
+      <LoadProblem problem={problem}>
+        <Button asChild variant="outline">
+          <Link to="/brackets/$bracketId" params={{ bracketId }}>
+            Go to the bracket
+          </Link>
+        </Button>
+        <Button asChild variant="outline">
+          <Link to="/discover">Discover brackets</Link>
+        </Button>
+      </LoadProblem>
 
       {data?.kind === "bye" && (
         <div className="arena-panel mt-8 p-6">
@@ -119,14 +136,16 @@ function ResultPage() {
         </>
       )}
 
-      <div className="mt-10 flex gap-3">
-        <Link to="/brackets/$bracketId" params={{ bracketId }}>
-          <Button variant="outline">Back to bracket</Button>
-        </Link>
-        <Link to="/brackets/$bracketId/tree" params={{ bracketId }}>
-          <Button variant="ghost">See the tree</Button>
-        </Link>
-      </div>
+      {problem?.kind !== "missing" && (
+        <div className="mt-10 flex gap-3">
+          <Link to="/brackets/$bracketId" params={{ bracketId }}>
+            <Button variant="outline">Back to bracket</Button>
+          </Link>
+          <Link to="/brackets/$bracketId/tree" params={{ bracketId }}>
+            <Button variant="ghost">See the tree</Button>
+          </Link>
+        </div>
+      )}
     </div>
   );
 }

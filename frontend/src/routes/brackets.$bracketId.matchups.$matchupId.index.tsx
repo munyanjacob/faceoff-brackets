@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Countdown } from "@/components/countdown";
+import { LoadProblem } from "@/components/load-problem";
 import { RemoveComment } from "@/components/remove-comment";
 import {
   toServiceError,
@@ -15,6 +16,7 @@ import {
 } from "@/services";
 import { focusIfLost } from "@/lib/focusIfLost";
 import { COMMENTS_PREVIEW, commentsForSide, votingStage, withVote } from "@/lib/matchup-voting";
+import { loadProblem } from "@/lib/loadProblem";
 import { pageMeta } from "@/lib/pageMeta";
 import { queryKeys } from "@/lib/queryKeys";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
@@ -283,11 +285,12 @@ function VotePage() {
   const confirmation = useRef<HTMLDivElement>(null);
   const removal = useCommentRemoval(bracketId, matchupId);
 
-  const { data, isLoading } = useQuery({
+  const query = useQuery({
     queryKey: queryKeys.matchup(bracketId, matchupId),
     queryFn: () => votingService.getMatchup(bracketId, matchupId),
   });
 
+  const { data } = query;
   const stage = data && votingStage(data);
   const hasVoted = stage?.kind === "voted";
 
@@ -296,8 +299,39 @@ function VotePage() {
     if (response && hasVoted) focusIfLost(confirmation.current);
   }, [response, hasVoted]);
 
-  if (isLoading || !data || !stage) {
-    return <p className="mx-auto max-w-4xl px-4 pt-10 text-sm text-muted-foreground">Loading…</p>;
+  const links = (
+    <div className="mt-8 flex gap-3">
+      <Link to="/brackets/$bracketId" params={{ bracketId }}>
+        <Button variant="outline">Back to bracket</Button>
+      </Link>
+      <Link to="/brackets/$bracketId/tree" params={{ bracketId }}>
+        <Button variant="ghost">See the tree</Button>
+      </Link>
+    </div>
+  );
+
+  if (!data || !stage) {
+    const problem = loadProblem([query]);
+    return (
+      <div className="mx-auto max-w-4xl px-4 pb-24 pt-10">
+        {problem ? (
+          <h1 className="text-stencil text-4xl">Matchup</h1>
+        ) : (
+          <p className="text-sm text-muted-foreground">Loading…</p>
+        )}
+        <LoadProblem problem={problem}>
+          <Button asChild variant="outline">
+            <Link to="/brackets/$bracketId" params={{ bracketId }}>
+              Go to the bracket
+            </Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link to="/discover">Discover brackets</Link>
+          </Button>
+        </LoadProblem>
+        {problem && problem.kind !== "missing" && links}
+      </div>
+    );
   }
 
   const { itemA, itemB } = data.matchup;
@@ -399,14 +433,7 @@ function VotePage() {
         </section>
       )}
 
-      <div className="mt-8 flex gap-3">
-        <Link to="/brackets/$bracketId" params={{ bracketId }}>
-          <Button variant="outline">Back to bracket</Button>
-        </Link>
-        <Link to="/brackets/$bracketId/tree" params={{ bracketId }}>
-          <Button variant="ghost">See the tree</Button>
-        </Link>
-      </div>
+      {links}
     </div>
   );
 }

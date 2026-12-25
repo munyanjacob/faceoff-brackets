@@ -2,8 +2,10 @@ import { useEffect } from "react";
 import { createFileRoute, Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { LoadProblem } from "@/components/load-problem";
 import { StatusPill } from "@/components/status-pill";
 import { bracketService, votingService, type MatchupSummary } from "@/services";
+import { loadProblem } from "@/lib/loadProblem";
 import { pageMeta } from "@/lib/pageMeta";
 import { queryKeys } from "@/lib/queryKeys";
 
@@ -58,15 +60,19 @@ function BracketPage() {
   const navigate = useNavigate();
   const router = useRouter();
 
-  const { data: bracket } = useQuery({
+  const bracketQuery = useQuery({
     queryKey: queryKeys.bracket(bracketId),
     queryFn: () => bracketService.get(bracketId),
   });
 
-  const { data, isLoading } = useQuery({
+  const matchupsQuery = useQuery({
     queryKey: queryKeys.matchups(bracketId),
     queryFn: () => votingService.getVotableMatchups(bracketId),
   });
+
+  const bracket = bracketQuery.data;
+  const data = matchupsQuery.data;
+  const problem = loadProblem([bracketQuery, matchupsQuery]);
 
   // Exactly one votable matchup: skip the list and go straight to it.
   // See docs/frontend-rework-specification.md §5 on the `/brackets/:id` "redirect hub" behavior.
@@ -97,22 +103,32 @@ function BracketPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="label-kicker">Bracket</p>
-          <h1 className="text-stencil mt-3 text-4xl">{bracket?.title ?? "Loading…"}</h1>
+          <h1 className="text-stencil mt-3 text-4xl">
+            {bracket?.title ?? (problem ? "Matchups" : "Loading…")}
+          </h1>
           {bracket?.description && (
             <p className="mt-2 max-w-xl text-muted-foreground">{bracket.description}</p>
           )}
         </div>
         <div className="flex items-center gap-3">
           {bracket && <StatusPill status={bracket.status} />}
-          <Link to="/brackets/$bracketId/tree" params={{ bracketId }}>
-            <Button variant="outline" size="sm">
-              See the tree
-            </Button>
-          </Link>
+          {problem?.kind !== "missing" && (
+            <Link to="/brackets/$bracketId/tree" params={{ bracketId }}>
+              <Button variant="outline" size="sm">
+                See the tree
+              </Button>
+            </Link>
+          )}
         </div>
       </div>
 
-      {isLoading && <p className="mt-8 text-sm text-muted-foreground">Loading matchups…</p>}
+      {!data && !problem && <p className="mt-8 text-sm text-muted-foreground">Loading matchups…</p>}
+
+      <LoadProblem problem={problem}>
+        <Button asChild variant="outline">
+          <Link to="/discover">Discover brackets</Link>
+        </Button>
+      </LoadProblem>
 
       {data?.kind === "message" && (
         <p className="arena-panel mt-8 p-6 text-muted-foreground">{data.message}</p>
