@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MutationObserver, QueryClient } from "@tanstack/react-query";
+import { environmentManager, MutationObserver, QueryClient } from "@tanstack/react-query";
 import type { Bracket } from "@/services";
 import { queryKeys } from "../../../lib/queryKeys.ts";
 import {
   clearFinishedRequests,
-  draftRequestKey,
+  draftRequestOptions,
   draftRequests,
   isDraftBusy,
   refreshAfterFailure,
@@ -33,9 +33,8 @@ function startAndLeave(client: QueryClient, bracketId: string, kind: DraftReques
     finish = (error) => (error ? reject(error) : resolve());
   });
   const observer = new MutationObserver<void, Error, TimingForm>(client, {
-    mutationKey: draftRequestKey(bracketId, kind),
+    ...draftRequestOptions(bracketId, kind),
     mutationFn: () => reply,
-    networkMode: "always",
   });
   const unsubscribe = observer.subscribe(() => {});
   const finished = observer.mutate(form("40")).catch(() => {});
@@ -64,6 +63,30 @@ test("a request is still known, with its timing, after leaving the page", async 
     { kind: "publish", status: "error", form: form("40"), error },
   ]);
   client.clear();
+});
+
+test("a failure after leaving the page is kept until it is cleared", async (t) => {
+  // Outside a browser React Query keeps every request, which would hide a missing setting.
+  environmentManager.setIsServer(() => false);
+  t.after(() => environmentManager.setIsServer(() => typeof window === "undefined"));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+
+  for (const kind of ["save", "publish"] as const) {
+    const client = new QueryClient();
+    const finish = startAndLeave(client, "a", kind);
+    t.mock.timers.tick(6 * 60_000);
+    assert.equal(isDraftBusy(client, "a"), true);
+
+    const error = new Error("refused");
+    await finish(error);
+    t.mock.timers.tick(60 * 60_000);
+    assert.deepEqual(draftRequests(client, "a"), [
+      { kind, status: "error", form: form("40"), error },
+    ]);
+
+    clearFinishedRequests(client, "a");
+    assert.equal(draftRequests(client, "a").length, 0);
+  }
 });
 
 test("clearing forgets finished requests of that bracket and kind only", async () => {

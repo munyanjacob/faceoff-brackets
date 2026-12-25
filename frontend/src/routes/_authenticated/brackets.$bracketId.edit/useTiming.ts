@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
-import { bracketService, ServiceError, toServiceError, type BracketDetail } from "@/services";
+import {
+  authService,
+  bracketService,
+  ServiceError,
+  toServiceError,
+  type BracketDetail,
+} from "@/services";
 import { queryKeys } from "@/lib/queryKeys";
 import {
   clearFinishedRequests,
   draftRequestKey,
+  draftRequestOptions,
   draftRequests,
   isDraftBusy,
   refreshAfterFailure,
@@ -23,13 +30,28 @@ export function useTiming(bracket: BracketDetail) {
   // Null until something is edited, so an untouched panel follows the server.
   const [edited, setEdited] = useState<TimingForm | null>(null);
 
+  // This page stays open when someone signs out in another tab. The site header
+  // forgets the requests then, and this forgets the timing entered here.
+  useEffect(() => authService.onAccountChange(() => setEdited(null)), []);
+
   // Re-renders on every change; the requests may predate this visit to the page.
   useMutationState({ filters: { mutationKey: draftRequestKey(bracketId) } });
   const request = draftRequests(queryClient, bracketId).at(-1);
   const form = shownTiming(request, edited, timingFormFrom(bracket));
 
   // An outcome already seen here isn't shown again on the next visit.
-  useEffect(() => () => clearFinishedRequests(queryClient, bracketId), [queryClient, bracketId]);
+  // In development, StrictMode also runs the cleanup once on arrival and then the
+  // effect again. Waiting for that keeps a failure the creator has yet to see.
+  const onPage = useRef(false);
+  useEffect(() => {
+    onPage.current = true;
+    return () => {
+      onPage.current = false;
+      queueMicrotask(() => {
+        if (!onPage.current) clearFinishedRequests(queryClient, bracketId);
+      });
+    };
+  }, [queryClient, bracketId]);
 
   /** Saves the given timing, or throws the reason it can't be saved. */
   async function saveTiming(timing: TimingForm) {
@@ -60,11 +82,9 @@ export function useTiming(bracket: BracketDetail) {
   }
 
   const save = useMutation({
-    mutationKey: draftRequestKey(bracketId, "save"),
+    ...draftRequestOptions(bracketId, "save"),
     mutationFn: saveTiming,
     onError: (error) => refreshAfterFailure(queryClient, bracketId, toServiceError(error)),
-    // By default a mutation started offline waits for a connection instead of failing.
-    networkMode: "always",
   });
 
   /** Starts saving or publishing the timing on screen, unless either is under way. */

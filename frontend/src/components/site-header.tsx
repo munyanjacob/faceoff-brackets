@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,14 @@ export function SiteHeader() {
 
   const [signingOut, setSigningOut] = useState(false);
 
+  // A failed request keeps what was entered, which must not outlast the sign-out.
+  // Signing out can happen in another tab, and a request can still be started
+  // before the sign-in page opens, so this also runs on signing in.
+  useEffect(
+    () => authService.onAccountChange(() => queryClient.getMutationCache().clear()),
+    [queryClient],
+  );
+
   async function signOut() {
     // Before anything is cleared, so that staying leaves everything as it was.
     if (!mayLeave()) return;
@@ -21,6 +29,8 @@ export function SiteHeader() {
       await queryClient.cancelQueries();
       queryClient.clear();
       await authService.logout();
+      // Again, for anything started on the page while signing out.
+      queryClient.clear();
       // The user has just been asked, so the page must not ask again.
       navigate({ to: "/auth", replace: true, ignoreBlocker: true });
     } finally {

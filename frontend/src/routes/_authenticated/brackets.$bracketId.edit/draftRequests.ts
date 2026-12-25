@@ -22,6 +22,19 @@ export function draftRequestKey(bracketId: string, kind?: DraftRequestKind) {
   return kind ? ["draft-request", bracketId, kind] : ["draft-request", bracketId];
 }
 
+/** The settings both requests need to outlive the page. */
+export function draftRequestOptions(bracketId: string, kind: DraftRequestKind) {
+  return {
+    mutationKey: draftRequestKey(bracketId, kind),
+    // A failure may be the only copy of the entered timing, so it has no time
+    // limit. By default it is deleted 5 minutes after the creator leaves.
+    // `clearFinishedRequests` and signing out or in remove it instead.
+    gcTime: Infinity,
+    // Offline, fail with a message instead of sending it once reconnected.
+    networkMode: "always",
+  } as const;
+}
+
 /** The bracket's requests, oldest first. At most one is under way. */
 export function draftRequests(queryClient: QueryClient, bracketId: string): DraftRequest[] {
   return queryClient
