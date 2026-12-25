@@ -32,6 +32,7 @@ import type {
   DiscoverResponse,
   DiscoverRow,
   MatchupCell,
+  MatchupComment,
   MatchupResult,
   MatchupSummary,
   MatchupVotingView,
@@ -92,6 +93,13 @@ function toSummary(db: Db, matchup: MatchupRow): MatchupSummary {
     itemA: item(db, matchup.itemAId)!,
     itemB: item(db, matchup.itemBId),
   };
+}
+
+/** The matchup's comments from both voting phases, oldest first. */
+function commentsOf(db: Db, matchupId: string): MatchupComment[] {
+  return db.votes
+    .filter((v) => v.matchupId === matchupId && v.comment)
+    .map((v) => ({ id: v.id, comment: v.comment!, itemId: v.itemId, createdAt: v.createdAt }));
 }
 
 /** Maps a matchup row to its MatchupCell variant for the tree view (§9.6 of the spec). */
@@ -446,6 +454,10 @@ export function createMockTransport(getCaller: CallerResolver): ApiTransport {
                 existingVoteItemId: existing ? existing.itemId : null,
                 voteCounts: existing ? counts : null,
               },
+          comments:
+            matchup.status === "ACTIVE" || matchup.status === "TIE_BREAKER"
+              ? commentsOf(db, matchupId).reverse()
+              : [],
         };
       });
     },
@@ -535,14 +547,7 @@ export function createMockTransport(getCaller: CallerResolver): ApiTransport {
           loser: item(db, loserId)!,
           loserVoteCount: counts[loserId] ?? 0,
           decidedByTieBreaker,
-          comments: db.votes
-            .filter((v) => v.matchupId === matchupId && v.comment)
-            .map((v) => ({
-              id: v.id,
-              comment: v.comment!,
-              itemId: v.itemId,
-              createdAt: v.createdAt,
-            })),
+          comments: commentsOf(db, matchupId),
         };
       });
     },

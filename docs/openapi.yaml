@@ -350,7 +350,10 @@ paths:
         (bearer token if signed in, else the `voter_id` cookie if present)
         to report whether they're blocked from voting, whether they've
         already voted (and on what), and — only once they've voted — both
-        items' current vote counts.
+        items' current vote counts. While the matchup is open for voting,
+        everyone also gets the comments left on it so far, before voting and
+        even if they're blocked from voting. Nothing in the response
+        identifies who wrote a comment.
       security:
         - bearerAuth: []
         - {}
@@ -772,7 +775,7 @@ components:
 
     MatchupVotingView:
       type: object
-      required: [matchup, bracketTitle, voter]
+      required: [matchup, bracketTitle, voter, comments]
       properties:
         matchup: { $ref: "#/components/schemas/MatchupSummary" }
         bracketTitle: { type: string }
@@ -787,6 +790,14 @@ components:
             active countdown yet (e.g. a PENDING matchup in a SCHEDULED
             bracket's round 1, before the round has an endsAt).
         voter: { $ref: "#/components/schemas/VoterContext" }
+        comments:
+          type: array
+          description: >
+            Comments left with votes on this matchup, newest first, from both
+            the original vote and a tie-breaker. Visible before voting. Empty
+            unless the matchup is ACTIVE or TIE_BREAKER; a finished matchup's
+            comments are in `MatchupResult`.
+          items: { $ref: "#/components/schemas/MatchupComment" }
 
     CastVoteRequest:
       type: object

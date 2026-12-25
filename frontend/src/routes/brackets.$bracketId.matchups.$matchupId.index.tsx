@@ -9,9 +9,10 @@ import {
   votingService,
   type BracketItem,
   type CastVoteResponse,
+  type MatchupComment,
   type MatchupVotingView,
 } from "@/services";
-import { votingStage, withVote } from "@/lib/matchup-voting";
+import { COMMENTS_PREVIEW, commentsForSide, votingStage, withVote } from "@/lib/matchup-voting";
 import { pageMeta } from "@/lib/pageMeta";
 import { queryKeys } from "@/lib/queryKeys";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
@@ -185,8 +186,12 @@ function VoteForm({
           placeholder="Add a short comment with your vote"
           value={comment}
           disabled={busy}
+          aria-describedby={`${commentId}-audience`}
           onChange={(e) => setComment(e.target.value)}
         />
+        <p id={`${commentId}-audience`} className="text-sm text-muted-foreground">
+          Anyone who can open this matchup will see your comment, without your name.
+        </p>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <Button
             ref={voteButton}
@@ -205,6 +210,54 @@ function VoteForm({
         </div>
       </div>
     </>
+  );
+}
+
+/** The comments left for one contender, newest first. */
+function ContenderComments({ item, comments }: { item: BracketItem; comments: MatchupComment[] }) {
+  const headingId = useId();
+  const [expanded, setExpanded] = useState(false);
+  const firstRevealed = useRef<HTMLLIElement>(null);
+  const { shown, hasMore } = commentsForSide(comments, item.id, expanded);
+
+  // The button disappears when pressed, so continue from what it revealed.
+  useEffect(() => {
+    if (expanded) focusIfLost(firstRevealed.current);
+  }, [expanded]);
+
+  return (
+    <section aria-labelledby={headingId} className="min-w-0">
+      <h3 id={headingId} className="font-semibold">
+        {item.title}
+      </h3>
+      {shown.length === 0 ? (
+        <p className="mt-3 text-sm text-muted-foreground">No comments yet.</p>
+      ) : (
+        <ul className="mt-3 space-y-3">
+          {shown.map((comment, index) => (
+            <li
+              key={comment.id}
+              ref={index === COMMENTS_PREVIEW ? firstRevealed : undefined}
+              tabIndex={index === COMMENTS_PREVIEW ? -1 : undefined}
+              className="arena-panel whitespace-pre-wrap p-4 text-sm"
+            >
+              {comment.comment}
+            </li>
+          ))}
+        </ul>
+      )}
+      {hasMore && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="mt-3"
+          onClick={() => setExpanded(true)}
+        >
+          Show all comments<span className="sr-only"> for {item.title}</span>
+        </Button>
+      )}
+    </section>
   );
 }
 
@@ -308,6 +361,19 @@ function VotePage() {
           )}
           <p className="text-success">Your vote is locked in.</p>
         </div>
+      )}
+
+      {isOpen && (
+        <section key={`comments-${matchupId}`} aria-labelledby="comments-heading" className="mt-10">
+          <h2 id="comments-heading" className="text-stencil text-xl">
+            Comments
+          </h2>
+          <div className="mt-4 grid grid-cols-1 gap-x-4 gap-y-8 sm:grid-cols-2">
+            {contenders.map((item) => (
+              <ContenderComments key={item.id} item={item} comments={data.comments} />
+            ))}
+          </div>
+        </section>
       )}
 
       <div className="mt-8 flex gap-3">

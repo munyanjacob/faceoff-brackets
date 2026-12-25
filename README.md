@@ -11,7 +11,7 @@ until one champion is left.
 
 | Vote in a matchup | Follow the bracket |
 |---|---|
-| ![Voting page with two contenders, a countdown, and a comment box](docs/images/matchup.png) | ![Finished bracket tree with the champion at the top](docs/images/tree.png) |
+| ![Voting page with two contenders, a countdown, a comment box with a Vote button, and the comments left for each contender](docs/images/matchup.png) | ![Finished bracket tree with the champion at the top](docs/images/tree.png) |
 
 ## How it was built
 

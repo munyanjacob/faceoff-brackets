@@ -18,12 +18,17 @@ const matchupFindFirst = vi.fn();
 const bracketFindUnique = vi.fn();
 const voteFindFirst = vi.fn();
 const voteCount = vi.fn();
+const voteFindMany = vi.fn();
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     matchup: { findFirst: matchupFindFirst },
     bracket: { findUnique: bracketFindUnique },
-    vote: { findFirst: voteFindFirst, count: voteCount },
+    vote: {
+      findFirst: voteFindFirst,
+      count: voteCount,
+      findMany: voteFindMany,
+    },
   },
 }));
 
@@ -104,6 +109,7 @@ describe("GET /api/brackets/[bracketId]/matchups/[matchupId]", () => {
     bracketFindUnique.mockReset();
     voteFindFirst.mockReset().mockResolvedValue(null);
     voteCount.mockReset().mockResolvedValue(0);
+    voteFindMany.mockReset().mockResolvedValue([]);
     getAuthenticatedUserId.mockReset().mockResolvedValue(null);
     cookieJar = new Map();
   });
@@ -364,6 +370,69 @@ describe("GET /api/brackets/[bracketId]/matchups/[matchupId]", () => {
     expect(voteCount).not.toHaveBeenCalled();
     expect(Object.prototype.hasOwnProperty.call(body.voter, "voteCounts")).toBe(false);
   });
+
+  it.each(["ACTIVE", "TIE_BREAKER"])(
+    "returns the comments of an open (%s) matchup to a visitor who hasn't voted, without asking for voter identifiers or a phase",
+    async (status) => {
+      matchupFindFirst.mockResolvedValue(baseMatchup({ status }));
+      voteFindMany.mockResolvedValue([
+        {
+          id: "vote-2",
+          itemId: "item-b",
+          comment: "Newer",
+          createdAt: new Date("2026-01-03T00:00:00.000Z"),
+        },
+        {
+          id: "vote-1",
+          itemId: "item-a",
+          comment: "Older",
+          createdAt: new Date("2026-01-02T00:00:00.000Z"),
+        },
+      ]);
+
+      const response = await GET(
+        requestFor("bracket-1", "matchup-1"),
+        ctx("bracket-1", "matchup-1")
+      );
+      const body = await response.json();
+
+      expect(voteFindMany).toHaveBeenCalledWith({
+        where: { matchupId: "matchup-1", comment: { not: null } },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { id: true, itemId: true, comment: true, createdAt: true },
+      });
+      expect(body.comments).toEqual([
+        {
+          id: "vote-2",
+          itemId: "item-b",
+          comment: "Newer",
+          createdAt: "2026-01-03T00:00:00.000Z",
+        },
+        {
+          id: "vote-1",
+          itemId: "item-a",
+          comment: "Older",
+          createdAt: "2026-01-02T00:00:00.000Z",
+        },
+      ]);
+      expect(body.voter).toEqual({ kind: "eligible", existingVoteItemId: null });
+    }
+  );
+
+  it.each(["PENDING", "COMPLETED"])(
+    "returns no comments for a %s matchup",
+    async (status) => {
+      matchupFindFirst.mockResolvedValue(baseMatchup({ status }));
+
+      const response = await GET(
+        requestFor("bracket-1", "matchup-1"),
+        ctx("bracket-1", "matchup-1")
+      );
+
+      expect((await response.json()).comments).toEqual([]);
+      expect(voteFindMany).not.toHaveBeenCalled();
+    }
+  );
 
   it("applies CORS headers to a success response", async () => {
     matchupFindFirst.mockResolvedValue(baseMatchup());
