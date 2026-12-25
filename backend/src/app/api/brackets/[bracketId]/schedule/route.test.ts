@@ -16,7 +16,7 @@ vi.mock("@/lib/api/auth", async (importOriginal) => {
   return { ...actual, getAuthenticatedUserId };
 });
 vi.mock("@/lib/prisma", () => ({
-  prisma: { bracket: { findFirst, update } },
+  prisma: { bracket: { findFirst, updateManyAndReturn: update } },
 }));
 
 const { PATCH, OPTIONS } = await import("./route");
@@ -92,7 +92,7 @@ describe("PATCH /brackets/{bracketId}/schedule", () => {
   it("scopes the bracket lookup to id AND creatorId together, never id alone", async () => {
     getAuthenticatedUserId.mockResolvedValue("creator-1");
     findFirst.mockResolvedValue(DRAFT_BRACKET);
-    update.mockResolvedValue({});
+    update.mockResolvedValue([{}]);
 
     await PATCH(
       requestFor("bracket-1", { startMode: "immediate" }, "Bearer token"),
@@ -146,7 +146,7 @@ describe("PATCH /brackets/{bracketId}/schedule", () => {
     getAuthenticatedUserId.mockResolvedValue("creator-1");
     findFirst.mockResolvedValue(DRAFT_BRACKET);
     const updated = { id: "bracket-1", scheduledStartAt: null };
-    update.mockResolvedValue(updated);
+    update.mockResolvedValue([updated]);
 
     const response = await PATCH(
       requestFor("bracket-1", { startMode: "immediate" }, "Bearer token"),
@@ -154,7 +154,7 @@ describe("PATCH /brackets/{bracketId}/schedule", () => {
     );
 
     expect(update).toHaveBeenCalledWith({
-      where: { id: "bracket-1" },
+      where: { id: "bracket-1", status: "DRAFT" },
       data: { scheduledStartAt: null },
     });
     expect(response.status).toBe(200);
@@ -170,7 +170,7 @@ describe("PATCH /brackets/{bracketId}/schedule", () => {
   it("ignores scheduledStartAt entirely when startMode is immediate, even if it's malformed", async () => {
     getAuthenticatedUserId.mockResolvedValue("creator-1");
     findFirst.mockResolvedValue(DRAFT_BRACKET);
-    update.mockResolvedValue({});
+    update.mockResolvedValue([{}]);
 
     const response = await PATCH(
       requestFor(
@@ -183,7 +183,7 @@ describe("PATCH /brackets/{bracketId}/schedule", () => {
 
     expect(response.status).toBe(200);
     expect(update).toHaveBeenCalledWith({
-      where: { id: "bracket-1" },
+      where: { id: "bracket-1", status: "DRAFT" },
       data: { scheduledStartAt: null },
     });
   });
@@ -250,7 +250,7 @@ describe("PATCH /brackets/{bracketId}/schedule", () => {
     getAuthenticatedUserId.mockResolvedValue("creator-1");
     findFirst.mockResolvedValue(DRAFT_BRACKET);
     const updated = { id: "bracket-1", scheduledStartAt: FAR_FUTURE_UTC };
-    update.mockResolvedValue(updated);
+    update.mockResolvedValue([updated]);
 
     const response = await PATCH(
       requestFor(
@@ -262,7 +262,7 @@ describe("PATCH /brackets/{bracketId}/schedule", () => {
     );
 
     expect(update).toHaveBeenCalledWith({
-      where: { id: "bracket-1" },
+      where: { id: "bracket-1", status: "DRAFT" },
       data: { scheduledStartAt: new Date(FAR_FUTURE_UTC) },
     });
     expect(response.status).toBe(200);
@@ -279,7 +279,7 @@ describe("PATCH /brackets/{bracketId}/schedule", () => {
   it("correctly parses a real ISO-8601 string with a non-UTC offset to its exact UTC instant, proving the timezone-handling fix", async () => {
     getAuthenticatedUserId.mockResolvedValue("creator-1");
     findFirst.mockResolvedValue(DRAFT_BRACKET);
-    update.mockResolvedValue({ id: "bracket-1" });
+    update.mockResolvedValue([{ id: "bracket-1" }]);
 
     // "2999-01-01T09:00:00-04:00" is exactly "2999-01-01T13:00:00.000Z" -
     // 4 hours later in UTC than the offset-local clock face reads.
@@ -297,7 +297,7 @@ describe("PATCH /brackets/{bracketId}/schedule", () => {
 
     expect(response.status).toBe(200);
     expect(update).toHaveBeenCalledWith({
-      where: { id: "bracket-1" },
+      where: { id: "bracket-1", status: "DRAFT" },
       data: { scheduledStartAt: expectedUtcInstant },
     });
     const [[call]] = update.mock.calls;
@@ -309,7 +309,7 @@ describe("PATCH /brackets/{bracketId}/schedule", () => {
   it("treats a malformed JSON body the same as a missing scheduledStartAt error, rather than throwing", async () => {
     getAuthenticatedUserId.mockResolvedValue("creator-1");
     findFirst.mockResolvedValue(DRAFT_BRACKET);
-    update.mockResolvedValue({ id: "bracket-1", scheduledStartAt: null });
+    update.mockResolvedValue([{ id: "bracket-1", scheduledStartAt: null }]);
 
     const response = await PATCH(
       rawBodyRequest("bracket-1", "{not valid json", "Bearer token"),
@@ -322,7 +322,7 @@ describe("PATCH /brackets/{bracketId}/schedule", () => {
     // scheduledStartAt rather than erroring.
     expect(response.status).toBe(200);
     expect(update).toHaveBeenCalledWith({
-      where: { id: "bracket-1" },
+      where: { id: "bracket-1", status: "DRAFT" },
       data: { scheduledStartAt: null },
     });
   });
@@ -365,7 +365,7 @@ describe("PATCH /brackets/{bracketId}/schedule", () => {
       ALLOWED_ORIGIN
     );
 
-    update.mockResolvedValue({});
+    update.mockResolvedValue([{}]);
     const ok = await PATCH(
       requestFor("bracket-1", { startMode: "immediate" }, "Bearer token"),
       paramsFor("bracket-1")

@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase/server";
 import { NOT_DRAFT_ROUND_DURATION_MESSAGE } from "@/lib/api/messages";
+import { saveDraftTiming } from "@/lib/bracket/timing-core";
 import {
   computeTotalRounds,
   serializeRoundDurationOverrides,
@@ -93,15 +94,15 @@ export async function updateRoundDuration(
       return { error: validated.error };
     }
 
-    await prisma.bracket.update({
-      where: { id: bracket.id },
-      data: {
-        defaultRoundDurationMinutes: validated.data.defaultRoundDurationMinutes,
-        roundDurationOverrides: serializeRoundDurationOverrides(
-          validated.data.overrides
-        ),
-      },
+    const saved = await saveDraftTiming(bracket.id, {
+      defaultRoundDurationMinutes: validated.data.defaultRoundDurationMinutes,
+      roundDurationOverrides: serializeRoundDurationOverrides(
+        validated.data.overrides
+      ),
     });
+    if (!saved) {
+      return { error: NOT_DRAFT_ROUND_DURATION_MESSAGE };
+    }
 
     revalidatePath(`/dashboard/brackets/${bracket.id}/edit`);
     return { error: null };

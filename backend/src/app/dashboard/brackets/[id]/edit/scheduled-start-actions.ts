@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase/server";
 import { NOT_DRAFT_SCHEDULE_MESSAGE } from "@/lib/api/messages";
+import { saveDraftTiming } from "@/lib/bracket/timing-core";
 import { validateScheduledStartForm } from "./scheduled-start";
 
 /**
@@ -82,10 +83,12 @@ export async function updateScheduledStart(
       return { error: validated.error };
     }
 
-    await prisma.bracket.update({
-      where: { id: bracket.id },
-      data: { scheduledStartAt: validated.data.scheduledStartAt },
+    const saved = await saveDraftTiming(bracket.id, {
+      scheduledStartAt: validated.data.scheduledStartAt,
     });
+    if (!saved) {
+      return { error: NOT_DRAFT_SCHEDULE_MESSAGE };
+    }
 
     revalidatePath(`/dashboard/brackets/${bracket.id}/edit`);
     return { error: null };

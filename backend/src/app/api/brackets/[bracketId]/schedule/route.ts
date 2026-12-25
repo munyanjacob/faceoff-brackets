@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
 import { requireOwnedBracket } from "@/lib/api/require-owned-bracket";
 import { preflightResponse, withCors } from "@/lib/api/cors";
 import { errorResponse, withErrorHandling } from "@/lib/api/errors";
 import { NOT_DRAFT_SCHEDULE_MESSAGE } from "@/lib/api/messages";
+import { saveDraftTiming } from "@/lib/bracket/timing-core";
 import { toWireBracket } from "@/lib/api/wire-bracket";
 import { pickStringFields } from "@/lib/api/pick-string-fields";
 import {
@@ -100,10 +100,12 @@ export const PATCH = async (
       return errorResponse(400, "VALIDATION_ERROR", validated.error);
     }
 
-    const updated = await prisma.bracket.update({
-      where: { id: bracket.id },
-      data: { scheduledStartAt: validated.data.scheduledStartAt },
+    const updated = await saveDraftTiming(bracket.id, {
+      scheduledStartAt: validated.data.scheduledStartAt,
     });
+    if (!updated) {
+      return errorResponse(409, "NOT_DRAFT", NOT_DRAFT_SCHEDULE_MESSAGE);
+    }
 
     // See `toWireBracket`'s own doc comment (issue #73) - this update only
     // touches scheduledStartAt, so the column is still null when

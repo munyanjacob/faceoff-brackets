@@ -19,7 +19,7 @@ vi.mock("@/lib/api/auth", async (importOriginal) => {
 });
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    bracket: { findFirst, update },
+    bracket: { findFirst, updateManyAndReturn: update },
     bracketItem: { count },
   },
 }));
@@ -93,7 +93,7 @@ describe("PATCH /brackets/{bracketId}/round-duration", () => {
     getAuthenticatedUserId.mockResolvedValue("creator-1");
     findFirst.mockResolvedValue(DRAFT_BRACKET);
     count.mockResolvedValue(4);
-    update.mockResolvedValue({});
+    update.mockResolvedValue([{}]);
 
     await PATCH(
       requestFor(
@@ -238,7 +238,7 @@ describe("PATCH /brackets/{bracketId}/round-duration", () => {
     getAuthenticatedUserId.mockResolvedValue("creator-1");
     findFirst.mockResolvedValue(DRAFT_BRACKET);
     count.mockResolvedValue(3); // ceil(log2(3)) = 2 rounds - round 5 doesn't exist
-    update.mockResolvedValue({ id: "bracket-1" });
+    update.mockResolvedValue([{ id: "bracket-1" }]);
 
     const response = await PATCH(
       requestFor(
@@ -254,7 +254,7 @@ describe("PATCH /brackets/{bracketId}/round-duration", () => {
 
     expect(response.status).toBe(200);
     expect(update).toHaveBeenCalledWith({
-      where: { id: "bracket-1" },
+      where: { id: "bracket-1", status: "DRAFT" },
       data: {
         defaultRoundDurationMinutes: 60,
         roundDurationOverrides: { "1": 45 },
@@ -267,7 +267,7 @@ describe("PATCH /brackets/{bracketId}/round-duration", () => {
     findFirst.mockResolvedValue(DRAFT_BRACKET);
     count.mockResolvedValue(8);
     const updated = { id: "bracket-1", defaultRoundDurationMinutes: 90 };
-    update.mockResolvedValue(updated);
+    update.mockResolvedValue([updated]);
 
     const response = await PATCH(
       requestFor(
@@ -282,7 +282,7 @@ describe("PATCH /brackets/{bracketId}/round-duration", () => {
     );
 
     expect(update).toHaveBeenCalledWith({
-      where: { id: "bracket-1" },
+      where: { id: "bracket-1", status: "DRAFT" },
       data: {
         defaultRoundDurationMinutes: 90,
         roundDurationOverrides: { "1": 120, "3": 30 },
@@ -356,7 +356,7 @@ describe("PATCH /brackets/{bracketId}/round-duration", () => {
       ALLOWED_ORIGIN
     );
 
-    update.mockResolvedValue({});
+    update.mockResolvedValue([{}]);
     const ok = await PATCH(
       requestFor(
         "bracket-1",
