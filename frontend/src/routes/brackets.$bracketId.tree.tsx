@@ -1,11 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { LoadProblem } from "@/components/load-problem";
 import { StatusPill } from "@/components/status-pill";
 import { fillRounds } from "@/components/bracket-tree/layout";
 import { RoundList } from "@/components/bracket-tree/round-list";
 import { TwoSidedBracket } from "@/components/bracket-tree/two-sided-bracket";
 import { resultsService } from "@/services";
+import { loadProblem } from "@/lib/loadProblem";
 import { pageMeta } from "@/lib/pageMeta";
 import { queryKeys } from "@/lib/queryKeys";
 
@@ -21,10 +23,12 @@ export const Route = createFileRoute("/brackets/$bracketId/tree")({
 
 function TreePage() {
   const { bracketId } = Route.useParams();
-  const { data, isLoading } = useQuery({
+  const query = useQuery({
     queryKey: queryKeys.tree(bracketId),
     queryFn: () => resultsService.getBracketTree(bracketId),
   });
+  const { data } = query;
+  const problem = loadProblem([query]);
   const rounds = data && fillRounds(data.rounds);
 
   return (
@@ -34,20 +38,28 @@ function TreePage() {
           <div>
             <p className="label-kicker">Tournament tree</p>
             <h1 className="text-stencil mt-3 text-4xl wrap-anywhere">
-              {data?.bracketTitle ?? "Loading…"}
+              {data?.bracketTitle ?? (problem ? "Bracket" : "Loading…")}
             </h1>
           </div>
           <div className="flex items-center gap-3">
             {data && <StatusPill status={data.bracketStatus} />}
-            <Link to="/brackets/$bracketId" params={{ bracketId }}>
-              <Button variant="outline" size="sm">
-                Back to bracket
-              </Button>
-            </Link>
+            {problem?.kind !== "missing" && (
+              <Link to="/brackets/$bracketId" params={{ bracketId }}>
+                <Button variant="outline" size="sm">
+                  Back to bracket
+                </Button>
+              </Link>
+            )}
           </div>
         </div>
 
-        {isLoading && <p className="mt-8 text-sm text-muted-foreground">Loading tree…</p>}
+        {!data && !problem && <p className="mt-8 text-sm text-muted-foreground">Loading tree…</p>}
+
+        <LoadProblem problem={problem}>
+          <Button asChild variant="outline">
+            <Link to="/discover">Discover brackets</Link>
+          </Button>
+        </LoadProblem>
 
         {data?.champion && (
           <section className="arena-panel arena-glow mt-8 p-8 text-center">
