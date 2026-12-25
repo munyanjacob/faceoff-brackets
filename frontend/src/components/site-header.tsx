@@ -1,7 +1,9 @@
+import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { useSession } from "@/hooks/useSession";
+import { mayLeave } from "@/lib/leaveGuard";
 import { authService } from "@/services";
 
 export function SiteHeader() {
@@ -9,11 +11,21 @@ export function SiteHeader() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
+  const [signingOut, setSigningOut] = useState(false);
+
   async function signOut() {
-    await queryClient.cancelQueries();
-    queryClient.clear();
-    await authService.logout();
-    navigate({ to: "/auth", replace: true });
+    // Before anything is cleared, so that staying leaves everything as it was.
+    if (!mayLeave()) return;
+    setSigningOut(true);
+    try {
+      await queryClient.cancelQueries();
+      queryClient.clear();
+      await authService.logout();
+      // The user has just been asked, so the page must not ask again.
+      navigate({ to: "/auth", replace: true, ignoreBlocker: true });
+    } finally {
+      setSigningOut(false);
+    }
   }
 
   return (
@@ -35,7 +47,7 @@ export function SiteHeader() {
                   My brackets
                 </Button>
               </Link>
-              <Button variant="outline" size="sm" onClick={signOut}>
+              <Button variant="outline" size="sm" disabled={signingOut} onClick={signOut}>
                 Sign out
               </Button>
             </>

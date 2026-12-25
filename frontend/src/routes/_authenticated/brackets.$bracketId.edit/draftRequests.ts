@@ -1,4 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
+import type { Bracket } from "@/services";
+import { queryKeys } from "../../../lib/queryKeys.ts";
 import type { TimingForm } from "./timing.ts";
 
 /**
@@ -63,4 +65,49 @@ export function shownTiming(
   if (request?.status === "pending" && request.form) return request.form;
   if (edited) return edited;
   return (request?.status === "error" && request.form) || stored;
+}
+
+/**
+ * Makes every page treat the bracket as published from now on. Also runs when
+ * the creator has left the edit page.
+ */
+export async function storePublished(queryClient: QueryClient, published: Bracket): Promise<void> {
+  const { id } = published;
+  // A load that started before publishing must not bring the draft back.
+  await queryClient.cancelQueries({ queryKey: queryKeys.bracket(id) });
+  queryClient.setQueryData<Bracket>(
+    queryKeys.bracket(id),
+    (current) => current && { ...current, ...published },
+  );
+
+  // What was loaded from the draft is dropped, so that it doesn't flash up on
+  // the next visit. A page that is showing it now reloads it instead.
+  for (const queryKey of [queryKeys.matchups(id), queryKeys.tree(id)]) {
+    queryClient.removeQueries({ queryKey, type: "inactive" });
+    void queryClient.invalidateQueries({ queryKey });
+  }
+  void queryClient.invalidateQueries({ queryKey: queryKeys.bracket(id) });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.myBrackets() });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.discover() });
+}
+
+/**
+ * After a failed save or publish, finds out whether the bracket is still a
+ * draft. It may have been published in another tab, or by a request whose
+ * reply was lost. If so, the page becomes read-only.
+ */
+export async function refreshAfterFailure(
+  queryClient: QueryClient,
+  bracketId: string,
+  error: { status: number },
+): Promise<void> {
+  if (error.status === 400) return; // Only the entered values were refused.
+  const refreshed = queryClient.invalidateQueries({
+    queryKey: queryKeys.bracket(bracketId),
+    // Also if the creator has left the page: they may come back to it.
+    refetchType: "all",
+  });
+  // On a conflict, stay locked until the new status is known. After any other
+  // failure the server may be down, so show the reason without waiting.
+  if (error.status === 409) await refreshed;
 }

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { StatusPill } from "@/components/status-pill";
@@ -52,6 +52,7 @@ function MatchupCard({ bracketId, matchup }: { bracketId: string; matchup: Match
 function BracketPage() {
   const { bracketId } = Route.useParams();
   const navigate = useNavigate();
+  const router = useRouter();
 
   const { data: bracket } = useQuery({
     queryKey: queryKeys.bracket(bracketId),
@@ -70,14 +71,18 @@ function BracketPage() {
   const soleMatchupId = soleMatchup ? soleMatchup.id : null;
 
   useEffect(() => {
-    if (soleMatchupId) {
+    // This page stays up while the next one loads. Going there now would undo a
+    // press of Back, such as to the edit page right after publishing.
+    const isLeaving =
+      router.latestLocation.pathname.replace(/\/$/, "") !== `/brackets/${bracketId}`;
+    if (soleMatchupId && !isLeaving) {
       navigate({
         to: "/brackets/$bracketId/matchups/$matchupId",
         params: { bracketId, matchupId: soleMatchupId },
         replace: true,
       });
     }
-  }, [soleMatchupId, bracketId, navigate]);
+  }, [soleMatchupId, bracketId, navigate, router]);
 
   return (
     <div className="mx-auto max-w-4xl px-4 pb-24 pt-10">
