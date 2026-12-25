@@ -93,6 +93,24 @@ export function twoSidedColumns(filledRounds: BracketTreeRound[]): BracketColumn
 }
 
 /**
+ * The page a matchup opens: its result once it is decided, otherwise its
+ * voting page, which also covers a matchup that hasn't opened yet. Null for a
+ * "TBD" placeholder, which has no page.
+ */
+export function matchupRoute(cell: MatchupCell) {
+  switch (cell.kind) {
+    case "upcoming":
+      return null;
+    case "completed":
+    case "bye":
+      return "/brackets/$bracketId/matchups/$matchupId/result";
+    case "active":
+    case "pending":
+      return "/brackets/$bracketId/matchups/$matchupId";
+  }
+}
+
+/**
  * A matchup's two contenders, top one first. A completed cell doesn't say who
  * was where, but bracket order is creation order at every depth (see
  * backend/src/lib/rounds/evaluate-round.ts), so the earlier-created one is on top.

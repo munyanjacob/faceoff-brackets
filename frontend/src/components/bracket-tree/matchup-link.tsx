@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { StatusPill } from "@/components/status-pill";
 import { cn } from "@/lib/utils";
 import type { MatchupCell } from "@/services";
-import { contendersOf, type Contender } from "./layout";
+import { contendersOf, matchupRoute, type Contender } from "./layout";
 
 function ContenderRow({ contender, compact }: { contender: Contender; compact: boolean }) {
   const { name, outcome, placeholder } = contender;
@@ -37,9 +37,9 @@ function ContenderRow({ contender, compact }: { contender: Contender; compact: b
 }
 
 /**
- * One matchup, linked to its page once a contender is known. Compact is the
- * two-sided bracket's fixed-height version, where the tag sits above the box
- * so that every box is the same size.
+ * One matchup, linked to where it can be voted on or its result seen. Compact
+ * is the two-sided bracket's fixed-height version, where the tag sits above
+ * the box so that every box is the same size.
  */
 export function MatchupLink({
   bracketId,
@@ -51,6 +51,7 @@ export function MatchupLink({
   compact?: boolean;
 }) {
   const [top, bottom] = contendersOf(cell);
+  const route = matchupRoute(cell);
   const isTieBreaker = cell.kind === "active" && Boolean(cell.isTieBreaker);
 
   const body = (
@@ -78,11 +79,11 @@ export function MatchupLink({
     </>
   );
 
-  if (cell.kind === "upcoming") return <div className="w-full">{body}</div>;
+  if (cell.kind === "upcoming" || !route) return <div className="w-full">{body}</div>;
 
   return (
     <Link
-      to="/brackets/$bracketId/matchups/$matchupId/result"
+      to={route}
       params={{ bracketId, matchupId: cell.matchupId }}
       className="group relative block w-full scroll-mx-4 rounded-md outline-offset-2 outline-ring focus-visible:outline-2"
     >
