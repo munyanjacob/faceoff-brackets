@@ -397,7 +397,15 @@ function VotePage() {
       {stage.kind === "blocked" && (
         <div className="arena-panel mt-6 p-6">
           <p className="text-muted-foreground">{stage.message}</p>
-          <Button className="mt-4" onClick={() => navigate({ to: "/auth" })}>
+          <Button
+            className="mt-4"
+            onClick={() =>
+              navigate({
+                to: "/auth",
+                search: { returnTo: `/brackets/${bracketId}/matchups/${matchupId}` },
+              })
+            }
+          >
             Sign in
           </Button>
         </div>

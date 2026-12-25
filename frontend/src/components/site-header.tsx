@@ -1,15 +1,23 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useHydrated, useLocation, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { useSession } from "@/hooks/useSession";
 import { mayLeave } from "@/lib/leaveGuard";
+import { returnPage } from "@/lib/returnPage";
 import { authService } from "@/services";
 
 export function SiteHeader() {
   const { session } = useSession();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  // Where signing in leads. Pressing "Sign in" on the sign-in page doesn't change it.
+  const returnTo = useLocation({
+    select: ({ pathname, search }) =>
+      returnPage(pathname === "/auth" ? search.returnTo : pathname.replace(/\/$/, "")),
+  });
+
+  const hydrated = useHydrated();
 
   const [signingOut, setSigningOut] = useState(false);
 
@@ -62,7 +70,9 @@ export function SiteHeader() {
               </Button>
             </>
           ) : (
-            <Link to="/auth">
+            // The static build serves one HTML file for every page, and React keeps the
+            // link address from it. The new key replaces the link, and so its address.
+            <Link key={String(hydrated)} to="/auth" search={{ returnTo }}>
               <Button size="sm">Sign in</Button>
             </Link>
           )}

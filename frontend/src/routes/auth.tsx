@@ -1,14 +1,20 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useSession } from "@/hooks/useSession";
 import { authService } from "@/services";
 import { pageMeta } from "@/lib/pageMeta";
+import { returnPage } from "@/lib/returnPage";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 
 export const Route = createFileRoute("/auth")({
+  // Always sets the key: the router would pass on a value that is left out, unchecked.
+  validateSearch: (search: Record<string, unknown>): { returnTo?: string | undefined } => ({
+    returnTo: returnPage(search["returnTo"]),
+  }),
   head: () => ({
     meta: pageMeta({
       title: "Sign in — Faceoff Brackets",
@@ -26,11 +32,20 @@ function AuthPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const { busy, error, setError, run } = useAsyncAction();
   const { session } = useSession();
+  const { returnTo } = Route.useSearch();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
+  // The only way on from this page, whether the session comes from the form, an
+  // earlier visit or another tab.
+  const signedIn = session !== null;
   useEffect(() => {
-    if (session) navigate({ to: "/dashboard", replace: true });
-  }, [session, navigate]);
+    if (!signedIn) return;
+    // Loaded while signed out, such as a matchup that asks to sign in. Failed
+    // requests are kept, because the site header forgets them when needed.
+    queryClient.getQueryCache().clear();
+    navigate({ to: returnTo ?? "/dashboard", replace: true });
+  }, [signedIn, returnTo, navigate, queryClient]);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -38,9 +53,8 @@ function AuthPage() {
     await run(async () => {
       if (mode === "login") {
         await authService.login(email, password);
-        navigate({ to: "/dashboard" });
       } else {
-        const result = await authService.signup(email, password);
+        const result = await authService.signup(email, password, returnTo);
         setNotice(result.message);
       }
     });
