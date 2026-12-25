@@ -9,7 +9,7 @@ import { pageMeta } from "@/lib/pageMeta";
 import { queryKeys } from "@/lib/queryKeys";
 import { publishBlockReason } from "./brackets.$bracketId.edit/contenderInput";
 import {
-  draftRequestKey,
+  draftRequestOptions,
   refreshAfterFailure,
   storePublished,
 } from "./brackets.$bracketId.edit/draftRequests";
@@ -97,15 +97,13 @@ function BracketEditor({ bracket }: { bracket: BracketDetail }) {
   );
 
   const publish = useMutation({
-    mutationKey: draftRequestKey(bracketId, "publish"),
+    ...draftRequestOptions(bracketId, "publish"),
     // Publishing can't be undone, so it uses the timing on screen, saved or not.
     // An unchanged start is sent too: only saving checks that it is still ahead.
     mutationFn: async (form: TimingForm) => {
       await timing.saveTiming(form);
       return bracketService.publish(bracketId);
     },
-    // Offline, fail with a message instead of publishing once reconnected.
-    networkMode: "always",
     onError: (error) => refreshAfterFailure(queryClient, bracketId, toServiceError(error)),
     onSuccess: async (published) => {
       await storePublished(queryClient, published);

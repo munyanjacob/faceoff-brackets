@@ -5,6 +5,7 @@ import { queryKeys } from "@/lib/queryKeys";
 import {
   clearFinishedRequests,
   draftRequestKey,
+  draftRequestOptions,
   draftRequests,
   isDraftBusy,
   refreshAfterFailure,
@@ -60,11 +61,9 @@ export function useTiming(bracket: BracketDetail) {
   }
 
   const save = useMutation({
-    mutationKey: draftRequestKey(bracketId, "save"),
+    ...draftRequestOptions(bracketId, "save"),
     mutationFn: saveTiming,
     onError: (error) => refreshAfterFailure(queryClient, bracketId, toServiceError(error)),
-    // By default a mutation started offline waits for a connection instead of failing.
-    networkMode: "always",
   });
 
   /** Starts saving or publishing the timing on screen, unless either is under way. */
