@@ -1,6 +1,7 @@
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { accountChangeListener } from "@/lib/accountChange";
+import { confirmationAddress } from "@/lib/returnPage";
 import { ServiceError } from "./serviceError";
 
 /**
@@ -8,11 +9,19 @@ import { ServiceError } from "./serviceError";
  * API only ever verifies the bearer token it issues.
  */
 export const authService = {
-  async signup(email: string, password: string): Promise<{ message: string }> {
+  /**
+   * Creates an account. The link in the confirmation email opens `returnTo`.
+   * Without a message, the account needs no confirmation and is signed in.
+   */
+  async signup(
+    email: string,
+    password: string,
+    returnTo?: string,
+  ): Promise<{ message: string | null }> {
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
-      options: { emailRedirectTo: `${window.location.origin}/dashboard` },
+      options: { emailRedirectTo: confirmationAddress(window.location.origin, returnTo) },
     });
     if (error) {
       // The one path that isn't genericized — surface the provider's reason.
@@ -25,6 +34,7 @@ export const authService = {
         409,
       );
     }
+    if (data.session) return { message: null };
     return { message: "Check your email to confirm your account before logging in." };
   },
 
