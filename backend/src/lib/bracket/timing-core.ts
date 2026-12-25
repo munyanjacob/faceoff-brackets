@@ -1,5 +1,6 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import { inBracketTurn } from "@/lib/bracket/change-line";
 
 /**
  * Saves a bracket's round lengths or start time, or returns null and saves
@@ -12,6 +13,10 @@ import { prisma } from "@/lib/prisma";
  * waits and then reads the new timing (see `withLockedDraft` in
  * `./publish-core.ts`).
  *
+ * That wait holds a database connection, so the update first waits for its
+ * turn in `./change-line.ts`, like every other change to the bracket. Throws if
+ * the line is full or the wait too long (issue #124).
+ *
  * Callers still check ownership, and refuse a published bracket before
  * validating the input.
  */
@@ -22,9 +27,11 @@ export async function saveDraftTiming(
     "defaultRoundDurationMinutes" | "roundDurationOverrides" | "scheduledStartAt"
   >
 ) {
-  const [saved] = await prisma.bracket.updateManyAndReturn({
-    where: { id: bracketId, status: "DRAFT" },
-    data,
-  });
+  const [saved] = await inBracketTurn(bracketId, () =>
+    prisma.bracket.updateManyAndReturn({
+      where: { id: bracketId, status: "DRAFT" },
+      data,
+    })
+  );
   return saved ?? null;
 }
