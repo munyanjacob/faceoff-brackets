@@ -29,6 +29,9 @@ export const Route = createFileRoute("/brackets/$bracketId/matchups/$matchupId/"
       description: "Pick your side in this head-to-head matchup.",
     }),
   }),
+  // Start afresh on another matchup, so that nothing carries over to it, not
+  // even the answer to a vote that was still being sent.
+  remountDeps: ({ params }) => params,
   component: VotePage,
 });
 
@@ -103,8 +106,9 @@ function Contender({
 
 /**
  * Choosing a contender, an optional comment, and the button that casts the
- * vote. Rendered only while the visitor can vote, so a tie-breaker after an
- * earlier vote starts with an empty form.
+ * vote. Rendered only while the visitor can vote, so a tie-breaker after a vote
+ * that was on show starts with an empty form. An unsent selection and comment
+ * are kept when a tie-breaker starts.
  */
 function VoteForm({
   bracketId,
@@ -280,7 +284,7 @@ function ContenderComments({
 function VotePage() {
   const { bracketId, matchupId } = Route.useParams();
   const navigate = useNavigate();
-  // The answer to a vote cast on this page, as opposed to on an earlier visit.
+  // The answer to a vote cast on this page, for as long as that vote is shown.
   const [response, setResponse] = useState<CastVoteResponse | null>(null);
   const confirmation = useRef<HTMLDivElement>(null);
   const removal = useCommentRemoval(bracketId, matchupId);
@@ -298,6 +302,12 @@ function VotePage() {
   useEffect(() => {
     if (response && hasVoted) focusIfLost(confirmation.current);
   }, [response, hasVoted]);
+
+  // Once a tie-breaker replaces the vote, the answer no longer applies. This
+  // can't depend on the tie-breaker itself: the answer can be the first sign of it.
+  useEffect(() => {
+    if (!hasVoted) setResponse(null);
+  }, [hasVoted]);
 
   const links = (
     <div className="mt-8 flex gap-3">
@@ -368,7 +378,6 @@ function VotePage() {
 
       {stage.kind === "choosing" ? (
         <VoteForm
-          key={matchupId}
           bracketId={bracketId}
           matchupId={matchupId}
           contenders={contenders}
@@ -421,7 +430,7 @@ function VotePage() {
       )}
 
       {isOpen && (
-        <section key={`comments-${matchupId}`} aria-labelledby="comments-heading" className="mt-10">
+        <section aria-labelledby="comments-heading" className="mt-10">
           <h2 id="comments-heading" className="text-stencil text-xl">
             Comments
           </h2>
