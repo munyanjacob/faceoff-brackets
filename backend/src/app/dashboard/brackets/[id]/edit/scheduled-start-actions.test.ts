@@ -13,7 +13,10 @@ vi.mock("@/lib/supabase/server", () => ({
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    bracket: { findFirst: bracketFindFirst, update: bracketUpdate },
+    bracket: {
+      findFirst: bracketFindFirst,
+      updateManyAndReturn: bracketUpdate,
+    },
   },
 }));
 
@@ -49,6 +52,7 @@ describe("updateScheduledStart", () => {
     getUser.mockReset();
     bracketFindFirst.mockReset();
     bracketUpdate.mockReset();
+    bracketUpdate.mockResolvedValue([{ id: "bracket-1" }]);
     revalidatePath.mockReset();
 
     getUser.mockResolvedValue({
@@ -74,7 +78,7 @@ describe("updateScheduledStart", () => {
       where: { id: "bracket-1", creatorId: "creator-1" },
     });
     expect(bracketUpdate).toHaveBeenCalledWith({
-      where: { id: "bracket-1" },
+      where: { id: "bracket-1", status: "DRAFT" },
       data: { scheduledStartAt: null },
     });
     expect(revalidatePath).toHaveBeenCalledWith(
@@ -97,7 +101,7 @@ describe("updateScheduledStart", () => {
     );
 
     expect(bracketUpdate).toHaveBeenCalledWith({
-      where: { id: "bracket-1" },
+      where: { id: "bracket-1", status: "DRAFT" },
       data: { scheduledStartAt: new Date(FUTURE) },
     });
     expect(result).toEqual({ error: null });
