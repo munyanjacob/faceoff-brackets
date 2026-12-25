@@ -22,7 +22,10 @@ export function StructurePreview({ bracketId }: { bracketId: string }) {
       </p>
       <ul className="mt-4 space-y-2 text-sm">
         {pairings.map((pair, index) => (
-          <li key={index} className="rounded border border-border bg-secondary/30 px-4 py-2">
+          <li
+            key={index}
+            className="break-words rounded border border-border bg-secondary/30 px-4 py-2"
+          >
             {pair.b ? (
               <>
                 <span className="font-semibold">{pair.a.title}</span> vs{" "}

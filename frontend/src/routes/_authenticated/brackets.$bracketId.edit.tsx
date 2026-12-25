@@ -1,14 +1,16 @@
 import { useState } from "react";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useBlocker, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { StatusPill } from "@/components/status-pill";
-import { bracketService, toServiceError } from "@/services";
+import { bracketService, toServiceError, type BracketDetail } from "@/services";
 import { pageMeta } from "@/lib/pageMeta";
 import { queryKeys } from "@/lib/queryKeys";
-import { ItemsPanel } from "./brackets.$bracketId.edit/ItemsPanel";
+import { publishBlockReason } from "./brackets.$bracketId.edit/contenderInput";
+import { ItemsPanel, type TrackSave } from "./brackets.$bracketId.edit/ItemsPanel";
 import { StructurePreview } from "./brackets.$bracketId.edit/StructurePreview";
 import { TimingPanel } from "./brackets.$bracketId.edit/TimingPanel";
+import { useContenderQueue } from "./brackets.$bracketId.edit/useContenderQueue";
 
 export const Route = createFileRoute("/_authenticated/brackets/$bracketId/edit")({
   head: () => ({
@@ -24,23 +26,9 @@ export const Route = createFileRoute("/_authenticated/brackets/$bracketId/edit")
 
 function EditBracket() {
   const { bracketId } = Route.useParams();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const [publishError, setPublishError] = useState<string | null>(null);
-
   const { data: bracket, isLoading } = useQuery({
     queryKey: queryKeys.bracket(bracketId),
     queryFn: () => bracketService.get(bracketId),
-  });
-
-  const publish = useMutation({
-    mutationFn: () => bracketService.publish(bracketId),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.myBrackets() });
-      await queryClient.invalidateQueries({ queryKey: queryKeys.discover() });
-      navigate({ to: "/brackets/$bracketId", params: { bracketId } });
-    },
-    onError: (caught) => setPublishError(toServiceError(caught).message),
   });
 
   if (isLoading) {
@@ -54,7 +42,55 @@ function EditBracket() {
     );
   }
 
-  const locked = bracket.status === "ACTIVE" || bracket.status === "COMPLETED";
+  // Keyed so that contenders still being saved never carry over to another bracket.
+  return <BracketEditor key={bracketId} bracket={bracket} />;
+}
+
+function BracketEditor({ bracket }: { bracket: BracketDetail }) {
+  const bracketId = bracket.id;
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [publishError, setPublishError] = useState<string | null>(null);
+  const [hasUnsavedName, setHasUnsavedName] = useState(false);
+  const { queue, entries } = useContenderQueue(bracketId);
+
+  // Edits, image changes and removals under way, on top of the queue's new contenders.
+  const [changesSaving, setChangesSaving] = useState(0);
+  const trackSave: TrackSave = async (request) => {
+    setChangesSaving((count) => count + 1);
+    try {
+      return await request;
+    } finally {
+      setChangesSaving((count) => count - 1);
+    }
+  };
+
+  const failed = entries.filter((entry) => entry.status === "failed").length;
+  const saving = entries.length - failed + changesSaving;
+  const blockReason = publishBlockReason({ saving, failed, hasUnsavedName });
+
+  const hasUnsavedContenders = () => queue.getSnapshot().length > 0 || changesSaving > 0;
+  useBlocker({
+    shouldBlockFn: () =>
+      hasUnsavedContenders() &&
+      !window.confirm(
+        "Some contenders are still saving or failed to save. If you leave now, they may be lost. Leave anyway?",
+      ),
+    enableBeforeUnload: hasUnsavedContenders,
+  });
+
+  const publish = useMutation({
+    mutationFn: () => bracketService.publish(bracketId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.myBrackets() });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.discover() });
+      navigate({ to: "/brackets/$bracketId", params: { bracketId } });
+    },
+    onError: (caught) => setPublishError(toServiceError(caught).message),
+  });
+
+  // The API accepts changes to drafts only.
+  const locked = bracket.status !== "DRAFT";
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-4 pb-24 pt-10">
@@ -76,20 +112,34 @@ function EditBracket() {
         </div>
       </div>
 
-      <ItemsPanel bracketId={bracketId} locked={locked} />
+      <ItemsPanel
+        bracketId={bracketId}
+        locked={locked}
+        publishing={publish.isPending}
+        queue={queue}
+        entries={entries}
+        trackSave={trackSave}
+        onHasUnsavedNameChange={setHasUnsavedName}
+      />
       <StructurePreview bracketId={bracketId} />
       {!locked && <TimingPanel bracket={bracket} />}
 
-      {bracket.status === "DRAFT" && (
+      {!locked && (
         <section className="arena-panel p-6">
           <h2 className="text-stencil text-xl">Publish</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Publishing locks the field and builds the bracket. This can't be undone.
           </p>
+          {blockReason && (
+            <p id="publish-block-reason" className="mt-3 text-sm">
+              {blockReason}
+            </p>
+          )}
           {publishError && <p className="mt-3 text-sm text-destructive">{publishError}</p>}
           <Button
             className="arena-glow mt-4"
-            disabled={publish.isPending}
+            disabled={publish.isPending || blockReason !== null}
+            aria-describedby={blockReason ? "publish-block-reason" : undefined}
             onClick={() => {
               setPublishError(null);
               publish.mutate();

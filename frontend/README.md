@@ -110,6 +110,7 @@ Run from inside `frontend/`:
 | `npm run preview` | Preview a production build locally |
 | `npm run lint` | Lint the codebase |
 | `npm run typecheck` | Type-check without building |
+| `npm test` | Run the unit tests (`*.test.ts`) with Node's built-in test runner; needs Node 24 |
 | `npm run format` | Format with Prettier |
 
 ## Backend
