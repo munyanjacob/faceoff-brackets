@@ -1,10 +1,17 @@
-import { useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Countdown } from "@/components/countdown";
-import { toServiceError, votingService, type BracketItem } from "@/services";
+import {
+  toServiceError,
+  votingService,
+  type BracketItem,
+  type CastVoteResponse,
+  type MatchupVotingView,
+} from "@/services";
+import { votingStage, withVote } from "@/lib/matchup-voting";
 import { pageMeta } from "@/lib/pageMeta";
 import { queryKeys } from "@/lib/queryKeys";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
@@ -22,27 +29,32 @@ export const Route = createFileRoute("/brackets/$bracketId/matchups/$matchupId/"
 /** Rejections of a vote because the matchup isn't open for voting. */
 const NOT_OPEN_CODES = ["ROUND_CLOSED", "MATCHUP_NOT_VOTABLE"];
 
-function VoteChoice({
+/** Focuses an element unless the visitor has moved on to another control. */
+function focusIfLost(element: HTMLElement | null) {
+  if (document.activeElement === document.body) element?.focus();
+}
+
+/** One contender. With `radio`, the whole panel is a click target for it. */
+function Contender({
   item,
-  selected,
-  votes,
-  disabled,
-  onSelect,
+  marked,
+  radio,
+  children,
 }: {
   item: BracketItem;
-  selected: boolean;
-  votes: number | null;
-  disabled: boolean;
-  onSelect: () => void;
+  marked: boolean;
+  radio?: { disabled: boolean; onSelect: () => void };
+  children?: ReactNode;
 }) {
+  const id = useId();
+  const descriptionId = item.description ? `${id}-description` : undefined;
   return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onSelect}
-      className={`arena-panel block w-full p-6 text-left transition-transform ${
-        selected ? "border-primary ring-2 ring-primary" : ""
-      } ${disabled ? "cursor-default opacity-90" : "hover:-translate-y-1"}`}
+    <div
+      className={`arena-panel relative p-6 ${marked ? "border-primary ring-2 ring-primary" : ""} ${
+        radio
+          ? "transition-transform has-enabled:hover:-translate-y-1 has-focus-visible:outline-2 has-focus-visible:outline-offset-4 has-focus-visible:outline-foreground"
+          : ""
+      }`}
     >
       {item.imageUrl && (
         <img
@@ -51,66 +63,181 @@ function VoteChoice({
           className="mb-4 h-40 w-full rounded object-cover"
         />
       )}
-      <h2 className="text-xl font-semibold">{item.title}</h2>
-      {item.description && <p className="mt-2 text-sm text-muted-foreground">{item.description}</p>}
-      {votes !== null && (
-        <p className="text-stencil mt-4 text-2xl text-primary">
-          {votes} vote{votes === 1 ? "" : "s"}
+      {radio && (
+        <div className="mb-3 flex h-5 items-center gap-2">
+          <input
+            type="radio"
+            name="contender"
+            id={id}
+            aria-describedby={descriptionId}
+            checked={marked}
+            disabled={radio.disabled}
+            onChange={radio.onSelect}
+            className="size-4 accent-primary outline-none"
+          />
+          {marked && <span className="text-sm font-semibold text-primary">Selected</span>}
+        </div>
+      )}
+      <h2 className="text-xl font-semibold">
+        {radio ? (
+          <label
+            htmlFor={id}
+            className={`after:absolute after:inset-0 ${radio.disabled ? "" : "after:cursor-pointer"}`}
+          >
+            {item.title}
+          </label>
+        ) : (
+          item.title
+        )}
+      </h2>
+      {item.description && (
+        <p id={descriptionId} className="mt-2 text-sm text-muted-foreground">
+          {item.description}
         </p>
       )}
-    </button>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Choosing a contender, an optional comment, and the button that casts the
+ * vote. Rendered only while the visitor can vote, so a tie-breaker after an
+ * earlier vote starts with an empty form.
+ */
+function VoteForm({
+  bracketId,
+  matchupId,
+  contenders,
+  onVoted,
+}: {
+  bracketId: string;
+  matchupId: string;
+  contenders: BracketItem[];
+  onVoted: (response: CastVoteResponse) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [comment, setComment] = useState("");
+  const { busy, error, run } = useAsyncAction();
+  const commentId = useId();
+  const voteButton = useRef<HTMLButtonElement>(null);
+
+  // The button loses focus when it is disabled to send the vote.
+  useEffect(() => {
+    if (error) focusIfLost(voteButton.current);
+  }, [error]);
+
+  async function vote(itemId: string) {
+    const queryKey = queryKeys.matchup(bracketId, matchupId);
+    await run(async () => {
+      let response: CastVoteResponse;
+      try {
+        response = await votingService.castVote(matchupId, {
+          itemId,
+          comment: comment.trim() || undefined,
+        });
+      } catch (caught) {
+        // Load the matchup's new status, which replaces this form.
+        if (NOT_OPEN_CODES.includes(toServiceError(caught).code)) {
+          await queryClient.invalidateQueries({ queryKey });
+        }
+        throw caught;
+      }
+      onVoted(response);
+      // Lock the vote in now, in case loading the matchup again fails. A load
+      // that started before the vote would undo this, so cancel it first.
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData<MatchupVotingView>(
+        queryKey,
+        (view) => view && withVote(view, response.votedItemId),
+      );
+      await queryClient.invalidateQueries({ queryKey });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.matchups(bracketId) });
+    });
+  }
+
+  return (
+    <>
+      <fieldset className="mt-8 min-w-0">
+        <legend className="mb-4">
+          Choose a contender, then press <strong>Vote</strong>.
+        </legend>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {contenders.map((item) => (
+            <Contender
+              key={item.id}
+              item={item}
+              marked={selectedId === item.id}
+              radio={{ disabled: busy, onSelect: () => setSelectedId(item.id) }}
+            />
+          ))}
+        </div>
+      </fieldset>
+
+      <div className="arena-panel mt-6 space-y-3 p-6">
+        <label htmlFor={commentId} className="label-kicker block">
+          Say why (optional)
+        </label>
+        <Textarea
+          id={commentId}
+          rows={3}
+          placeholder="Add a short comment with your vote"
+          value={comment}
+          disabled={busy}
+          onChange={(e) => setComment(e.target.value)}
+        />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Button
+            ref={voteButton}
+            type="button"
+            size="lg"
+            disabled={busy || selectedId === null}
+            onClick={() => selectedId !== null && vote(selectedId)}
+          >
+            {busy ? "Voting…" : "Vote"}
+          </Button>
+          {error && (
+            <p role="alert" className="min-w-0 text-sm text-destructive">
+              {error}
+            </p>
+          )}
+        </div>
+      </div>
+    </>
   );
 }
 
 function VotePage() {
   const { bracketId, matchupId } = Route.useParams();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const [comment, setComment] = useState("");
-  const { busy, error, run } = useAsyncAction();
+  // The answer to a vote cast on this page, as opposed to on an earlier visit.
+  const [response, setResponse] = useState<CastVoteResponse | null>(null);
+  const confirmation = useRef<HTMLDivElement>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: queryKeys.matchup(bracketId, matchupId),
     queryFn: () => votingService.getMatchup(bracketId, matchupId),
   });
 
-  if (isLoading || !data) {
+  const stage = data && votingStage(data);
+  const hasVoted = stage?.kind === "voted";
+
+  // The Vote button disappears after voting, so continue from the confirmation.
+  useEffect(() => {
+    if (response && hasVoted) focusIfLost(confirmation.current);
+  }, [response, hasVoted]);
+
+  if (isLoading || !data || !stage) {
     return <p className="mx-auto max-w-4xl px-4 pt-10 text-sm text-muted-foreground">Loading…</p>;
   }
 
-  const { matchup, voter } = data;
-  const isFinished = matchup.status === "COMPLETED";
-  // The status decides, not the countdown: votes count until the server closes the round.
-  const isOpen = matchup.status === "ACTIVE" || matchup.status === "TIE_BREAKER";
-  // The visitor's vote is only shown while voting is open. Afterwards, a
-  // highlighted contender would look like the winner.
-  const existingVoteItemId = isOpen && voter.kind === "eligible" ? voter.existingVoteItemId : null;
-  const voteCounts = isOpen && voter.kind === "eligible" ? voter.voteCounts : null;
-  const canVote = isOpen && voter.kind === "eligible" && existingVoteItemId === null;
-
-  async function vote(itemId: string) {
-    await run(async () => {
-      try {
-        await votingService.castVote(matchupId, {
-          itemId,
-          comment: comment.trim() || undefined,
-        });
-      } catch (caught) {
-        // Load the matchup's new status, which replaces the voting controls.
-        if (NOT_OPEN_CODES.includes(toServiceError(caught).code)) {
-          await queryClient.invalidateQueries({
-            queryKey: queryKeys.matchup(bracketId, matchupId),
-          });
-        }
-        throw caught;
-      }
-      await queryClient.invalidateQueries({ queryKey: queryKeys.matchup(bracketId, matchupId) });
-      await queryClient.invalidateQueries({ queryKey: queryKeys.matchups(bracketId) });
-    });
-  }
+  const { itemA, itemB } = data.matchup;
+  const contenders = itemB ? [itemA, itemB] : [itemA];
+  const isOpen = stage.kind !== "pending" && stage.kind !== "finished";
 
   return (
-    <div className="mx-auto max-w-4xl px-4 pb-24 pt-10">
+    <div className="mx-auto max-w-4xl break-words px-4 pb-24 pt-10">
       <p className="label-kicker">{data.bracketTitle}</p>
       <h1 className="text-stencil mt-3 text-4xl">
         {!isOpen ? "Matchup" : data.isTieBreaker ? "Sudden-death tie-breaker" : "Cast your vote"}
@@ -120,13 +247,13 @@ function VotePage() {
           <>
             Closes in <Countdown endsAt={data.countdownEndsAt} className="text-foreground" />
           </>
-        ) : isFinished ? (
+        ) : stage.kind === "finished" ? (
           "Voting on this matchup has closed."
         ) : (
           "Voting on this matchup hasn't opened yet."
         )}
       </p>
-      {isFinished && (
+      {stage.kind === "finished" && (
         <Button asChild className="mt-4">
           <Link
             to="/brackets/$bracketId/matchups/$matchupId/result"
@@ -137,51 +264,51 @@ function VotePage() {
         </Button>
       )}
 
-      <div className="mt-8 grid gap-4 sm:grid-cols-2">
-        <VoteChoice
-          item={matchup.itemA}
-          selected={existingVoteItemId === matchup.itemA.id}
-          votes={voteCounts ? (voteCounts[matchup.itemA.id] ?? 0) : null}
-          disabled={!canVote || busy}
-          onSelect={() => vote(matchup.itemA.id)}
+      {stage.kind === "choosing" ? (
+        <VoteForm
+          key={matchupId}
+          bracketId={bracketId}
+          matchupId={matchupId}
+          contenders={contenders}
+          onVoted={setResponse}
         />
-        {matchup.itemB && (
-          <VoteChoice
-            item={matchup.itemB}
-            selected={existingVoteItemId === matchup.itemB.id}
-            votes={voteCounts ? (voteCounts[matchup.itemB.id] ?? 0) : null}
-            disabled={!canVote || busy}
-            onSelect={() => vote(matchup.itemB!.id)}
-          />
-        )}
-      </div>
+      ) : (
+        <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {contenders.map((item) => {
+            const chosen = stage.kind === "voted" && stage.itemId === item.id;
+            const votes =
+              stage.kind === "voted" && stage.counts ? (stage.counts[item.id] ?? 0) : null;
+            return (
+              <Contender key={item.id} item={item} marked={chosen}>
+                {votes !== null && (
+                  <p className="text-stencil mt-4 text-2xl text-primary">
+                    {votes} vote{votes === 1 ? "" : "s"}
+                  </p>
+                )}
+                {chosen && <p className="mt-2 text-sm font-semibold text-primary">Your vote</p>}
+              </Contender>
+            );
+          })}
+        </div>
+      )}
 
-      {isOpen && voter.kind === "blocked" && (
+      {stage.kind === "blocked" && (
         <div className="arena-panel mt-6 p-6">
-          <p className="text-muted-foreground">{voter.message}</p>
+          <p className="text-muted-foreground">{stage.message}</p>
           <Button className="mt-4" onClick={() => navigate({ to: "/auth" })}>
             Sign in
           </Button>
         </div>
       )}
 
-      {canVote && (
-        <div className="arena-panel mt-6 space-y-3 p-6">
-          <p className="label-kicker">Say why (optional)</p>
-          <Textarea
-            rows={3}
-            placeholder="Add a short comment with your vote"
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-          />
+      {stage.kind === "voted" && (
+        <div ref={confirmation} tabIndex={-1} className="mt-6 space-y-1 text-sm outline-none">
+          {response?.alreadyVoted && (
+            <p>You had already voted on this matchup, so your first vote counts.</p>
+          )}
+          <p className="text-success">Your vote is locked in.</p>
         </div>
       )}
-
-      {existingVoteItemId !== null && (
-        <p className="mt-6 text-sm text-success">Your vote is locked in.</p>
-      )}
-
-      {isOpen && error && <p className="mt-6 text-sm text-destructive">{error}</p>}
 
       <div className="mt-8 flex gap-3">
         <Link to="/brackets/$bracketId" params={{ bracketId }}>

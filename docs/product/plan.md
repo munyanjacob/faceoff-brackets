@@ -109,8 +109,10 @@ Each matchup is head-to-head.
 The voter sees:
 - Item A
 - Item B
-- A vote action for each
 - Optional comment field
+- One **Vote** button
+
+The voter chooses an item, optionally writes a comment, then presses **Vote**. Choosing an item only selects it. The button casts the vote, together with any comment.
 
 A voter can submit a vote for exactly one item.
 
@@ -221,13 +223,16 @@ A clear side-by-side presentation:
 │                 │       │                 │
 │      IMAGE      │       │      IMAGE      │
 │                 │       │                 │
-│     Item A      │       │     Item B      │
+│    ( ) Item A   │       │    ( ) Item B   │
 │                 │       │                 │
 └─────────────────┘       └─────────────────┘
 
-       [ VOTE ]                 [ VOTE ]
+             [ Optional comment ]
 
-              [ Optional comment ]
+                   [ VOTE ]
+```
+
+The voter chooses one of the two items, then presses the single **Vote** button.
 
 Voting should be the dominant action on the page.
 
