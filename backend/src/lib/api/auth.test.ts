@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Mocks `createClient` in `@supabase/supabase-js` itself (rather than
-// `@/lib/supabase/server` as e.g. `src/app/dashboard/actions.test.ts` does) because `./auth.ts`
-// deliberately builds its own client from that package directly - the same
+// `@/lib/supabase/server` as e.g. `src/app/dashboard/actions.test.ts`
+// does) because `./auth.ts` deliberately builds its own client from that package directly - the same
 // way `src/app/dashboard/brackets/[id]/edit/image-upload.ts` does for
 // Storage - instead of reusing the cookie-bound `@/lib/supabase/server`
 // client. This keeps the suite fast and network-free while still

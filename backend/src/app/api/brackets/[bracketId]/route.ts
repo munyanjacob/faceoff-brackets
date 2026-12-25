@@ -21,10 +21,11 @@ import { toWireBracket } from "@/lib/api/wire-bracket";
 // creator, `viewerIsOwner` is `true`; for every other caller (anonymous, or
 // signed in as someone else), it's `false`. It's also `false` when Supabase
 // can't check the sign-in, so that this public page keeps working (issue
-// #125); the other endpoints that check a sign-in answer 500 then. `creator.displayName` is always
-// included - it's already public information (the same `creatorName` the
-// `/discover` endpoint exposes), not something that needs hiding from a
-// non-owner.
+// #125); the other endpoints that check a sign-in answer 500 then.
+//
+// `creator.displayName` is always included - it's already public
+// information (the same `creatorName` the `/discover` endpoint exposes),
+// not something that needs hiding from a non-owner.
 //
 // Never includes the raw item list (`BracketItem[]`) - openapi.yaml is
 // explicit that's `GET /brackets/{bracketId}/items` (owner-only)'s job, not
