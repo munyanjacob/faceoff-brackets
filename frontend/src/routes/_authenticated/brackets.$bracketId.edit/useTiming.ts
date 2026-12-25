@@ -30,7 +30,18 @@ export function useTiming(bracket: BracketDetail) {
   const form = shownTiming(request, edited, timingFormFrom(bracket));
 
   // An outcome already seen here isn't shown again on the next visit.
-  useEffect(() => () => clearFinishedRequests(queryClient, bracketId), [queryClient, bracketId]);
+  // In development, StrictMode also runs the cleanup once on arrival and then the
+  // effect again. Waiting for that keeps a failure the creator has yet to see.
+  const onPage = useRef(false);
+  useEffect(() => {
+    onPage.current = true;
+    return () => {
+      onPage.current = false;
+      queueMicrotask(() => {
+        if (!onPage.current) clearFinishedRequests(queryClient, bracketId);
+      });
+    };
+  }, [queryClient, bracketId]);
 
   /** Saves the given timing, or throws the reason it can't be saved. */
   async function saveTiming(timing: TimingForm) {
