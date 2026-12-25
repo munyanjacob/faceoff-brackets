@@ -38,7 +38,7 @@ function useCenteredScroll() {
 }
 
 /**
- * The lines in the gaps (gap-5) beside a matchup: one out to the next round,
+ * The lines in the gaps (gap-4) beside a matchup: one out to the next round,
  * turning halfway towards the matchup it feeds, and a short one in from the
  * two matchups that feed this one. The short one overlaps by 1px so that
  * fractional column widths can't leave a break.
@@ -63,16 +63,16 @@ function Lines({
         className={cn(
           line,
           outward,
-          connector === "straight" && "top-1/2 w-5 border-t",
-          connector === "down" && "top-1/2 h-1/2 w-2.5 border-t",
-          connector === "up" && "bottom-1/2 h-1/2 w-2.5 border-b",
+          connector === "straight" && "top-1/2 w-4 border-t",
+          connector === "down" && "top-1/2 h-1/2 w-2 border-t",
+          connector === "up" && "bottom-1/2 h-1/2 w-2 border-b",
           connector !== "straight" && (side === "left" ? "border-r" : "border-l"),
         )}
       />
       {hasFeeders && (
         <span
           aria-hidden="true"
-          className={cn(line, inward, "top-1/2 w-[calc(0.625rem+1px)] border-t")}
+          className={cn(line, inward, "top-1/2 w-[calc(0.5rem+1px)] border-t")}
         />
       )}
     </>
@@ -83,12 +83,12 @@ function Column({ bracketId, column }: { bracketId: string; column: BracketColum
   const { side, roundNumber } = column;
 
   return (
-    // At min-w-39, the 7 columns of a 16-contender bracket fit a 1280px window.
+    // At min-w-39 and gap-4, the 7 columns of a 16-contender bracket fit a 1280px window.
     <section className="@container flex min-w-39 max-w-56 flex-1 flex-col first:ml-auto last:mr-auto">
       <div className="flex flex-col items-center gap-1.5 text-center">
         <h2 className="text-stencil text-sm">
           {column.label}
-          {side && <span className="sr-only">, {side} side</span>}
+          {side && <span className="sr-only"> ({side} side)</span>}
         </h2>
         <RoundStatus status={column.status} />
       </div>
@@ -117,7 +117,8 @@ export function TwoSidedBracket({
   const scrollArea = useCenteredScroll();
 
   return (
-    <div ref={scrollArea} className="flex gap-5 overflow-x-auto px-3 pb-4">
+    // relative, so that the visually hidden text inside is clipped with the rest.
+    <div ref={scrollArea} className="relative flex gap-4 overflow-x-auto px-3 pb-4">
       {twoSidedColumns(rounds).map((column) => (
         <Column
           key={`${column.roundNumber}-${column.side}`}
