@@ -69,11 +69,14 @@ export function contendersFromFiles(files: File[]): {
 
 /** What still stands between the creator and publishing, or null if nothing does. */
 export function publishBlockReason(state: {
+  /** Without the list, the creator can't see what they would be publishing. */
+  listLoaded: boolean;
   saving: number;
   failed: number;
   hasUnsavedName: boolean;
 }): string | null {
   const reasons: string[] = [];
+  if (!state.listLoaded) reasons.push("You can publish once the contender list has loaded.");
   if (state.saving > 0) reasons.push("Contenders are still saving.");
   if (state.failed > 0) {
     reasons.push("Some contenders failed to save. Retry or dismiss them first.");
