@@ -1,4 +1,4 @@
-import type { MatchupVotingView } from "@/services/types";
+import type { MatchupComment, MatchupVotingView } from "@/services/types";
 
 export type VotingStage =
   | { kind: "pending" }
@@ -19,6 +19,20 @@ export function votingStage({ matchup, voter }: MatchupVotingView): VotingStage 
   if (voter.kind === "blocked") return { kind: "blocked", message: voter.message };
   if (voter.existingVoteItemId === null) return { kind: "choosing" };
   return { kind: "voted", itemId: voter.existingVoteItemId, counts: voter.voteCounts ?? null };
+}
+
+/** How many of a contender's comments are shown before asking for the rest. */
+export const COMMENTS_PREVIEW = 3;
+
+/** One contender's comments, in the order given, and whether some are left out. */
+export function commentsForSide(
+  comments: MatchupComment[],
+  itemId: string,
+  expanded: boolean,
+): { shown: MatchupComment[]; hasMore: boolean } {
+  const all = comments.filter((comment) => comment.itemId === itemId);
+  if (expanded || all.length <= COMMENTS_PREVIEW) return { shown: all, hasMore: false };
+  return { shown: all.slice(0, COMMENTS_PREVIEW), hasMore: true };
 }
 
 /**

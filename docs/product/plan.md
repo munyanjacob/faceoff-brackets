@@ -126,6 +126,8 @@ A voter can submit:
 - Vote only
 - Vote + comment
 
+While a matchup is open, its voting page shows the comments left so far, grouped by the item each voter chose, newest first. Everyone who can open the matchup sees them, before voting and without signing in. The page doesn't show who wrote a comment, or how many votes each item has until the visitor has voted. Once the matchup is finished, its comments are on the result page.
+
 Do not implement comment replies, likes, profiles, or elaborate discussion features in the MVP.
 
 ## 9. Round Timing
@@ -230,9 +232,11 @@ A clear side-by-side presentation:
              [ Optional comment ]
 
                    [ VOTE ]
+
+  Comments for Item A         Comments for Item B
 ```
 
-The voter chooses one of the two items, then presses the single **Vote** button.
+The voter chooses one of the two items, then presses the single **Vote** button. The comments left for each item are listed below it and are visible before voting.
 
 Voting should be the dominant action on the page.
 

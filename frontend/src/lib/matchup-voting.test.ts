@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { BracketItem, MatchupStatus, MatchupVotingView, VoterContext } from "@/services/types";
-import { votingStage, withVote } from "./matchup-voting.ts";
+import type {
+  BracketItem,
+  MatchupComment,
+  MatchupStatus,
+  MatchupVotingView,
+  VoterContext,
+} from "@/services/types";
+import { commentsForSide, votingStage, withVote } from "./matchup-voting.ts";
 
 const item = (id: string): BracketItem => ({
   id,
@@ -27,6 +33,7 @@ const view = (status: MatchupStatus, voter: VoterContext): MatchupVotingView => 
   isTieBreaker: status === "TIE_BREAKER",
   countdownEndsAt: null,
   voter,
+  comments: [],
 });
 
 test("an open matchup or tie-breaker depends on the voter", () => {
@@ -57,4 +64,30 @@ test("an accepted vote is locked in before the matchup is loaded again", () => {
   assert.deepEqual(votingStage(after), { kind: "voted", itemId: "b", counts: null });
   assert.equal(after.matchup, before.matchup);
   assert.deepEqual(votingStage(before), { kind: "choosing" });
+});
+
+test("each side lists its own comments, three at first and all once expanded", () => {
+  const comment = (id: string, itemId: string): MatchupComment => ({
+    id,
+    itemId,
+    comment: id,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  });
+  const comments = [
+    comment("a4", "a"),
+    comment("b3", "b"),
+    comment("a3", "a"),
+    comment("b2", "b"),
+    comment("a2", "a"),
+    comment("b1", "b"),
+    comment("a1", "a"),
+  ];
+  const ids = (itemId: string, expanded: boolean) => {
+    const { shown, hasMore } = commentsForSide(comments, itemId, expanded);
+    return [shown.map((c) => c.id).join(" "), hasMore];
+  };
+  assert.deepEqual(ids("a", false), ["a4 a3 a2", true]);
+  assert.deepEqual(ids("a", true), ["a4 a3 a2 a1", false]);
+  assert.deepEqual(ids("b", false), ["b3 b2 b1", false]);
+  assert.deepEqual(ids("c", false), ["", false]);
 });

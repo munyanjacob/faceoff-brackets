@@ -91,6 +91,8 @@ export interface MatchupVotingView {
   isTieBreaker: boolean;
   countdownEndsAt: string | null;
   voter: VoterContext;
+  /** Newest first. Empty unless the matchup is open for voting. */
+  comments: MatchupComment[];
 }
 
 export interface CastVoteRequest {
