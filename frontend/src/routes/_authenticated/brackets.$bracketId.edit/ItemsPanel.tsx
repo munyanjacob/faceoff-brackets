@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -179,6 +179,73 @@ function ItemRow({
   );
 }
 
+function FailedRow({
+  entry: { id, contender, reason },
+  queue,
+  locked,
+  returnFocus,
+}: {
+  entry: QueueEntry;
+  queue: ContenderQueue<BracketItem>;
+  locked: boolean;
+  returnFocus: ReturnFocus;
+}) {
+  const dismissRef = useRef<HTMLButtonElement>(null);
+  const retryFocused = useRef(false);
+
+  // Retry goes when the bracket turns out to be published, which drops focus.
+  useLayoutEffect(() => {
+    if (locked && retryFocused.current) focusIfLost(dismissRef.current);
+    if (locked) retryFocused.current = false;
+  }, [locked]);
+
+  return (
+    <li data-failed-id={id} className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <div className="min-w-0 flex-1 basis-32">
+        <p className="break-words font-semibold">{contender.title}</p>
+        <p className="break-words text-sm text-destructive">{reason}</p>
+      </div>
+      <div className="flex gap-1">
+        {!locked && (
+          <Button
+            size="sm"
+            variant="outline"
+            data-action="retry"
+            aria-label={`Retry ${contender.title}`}
+            onFocus={() => {
+              retryFocused.current = true;
+            }}
+            // Not called when React removes the button. Switching to another
+            // window does call it, but leaves the button the active element.
+            onBlur={(event) => {
+              retryFocused.current = document.activeElement === event.currentTarget;
+            }}
+            onClick={(event) => {
+              returnFocus.toNextFailed(event.currentTarget);
+              queue.retry(id);
+            }}
+          >
+            Retry
+          </Button>
+        )}
+        <Button
+          ref={dismissRef}
+          size="sm"
+          variant="ghost"
+          data-action="dismiss"
+          aria-label={`Dismiss ${contender.title}`}
+          onClick={(event) => {
+            returnFocus.toNextFailed(event.currentTarget);
+            queue.dismiss(id);
+          }}
+        >
+          Dismiss
+        </Button>
+      </div>
+    </li>
+  );
+}
+
 function FailedContenders({
   failed,
   queue,
@@ -197,7 +264,7 @@ function FailedContenders({
           {failed.length} not saved
         </p>
         {failed.length > 1 && (
-          <div className="flex gap-1">
+          <div data-failed-all className="flex gap-1">
             {!locked && (
               <Button
                 size="sm"
@@ -224,41 +291,14 @@ function FailedContenders({
         )}
       </div>
       <ul className="mt-2 space-y-2">
-        {failed.map(({ id, contender, reason }) => (
-          <li key={id} className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <div className="min-w-0 flex-1 basis-32">
-              <p className="break-words font-semibold">{contender.title}</p>
-              <p className="break-words text-sm text-destructive">{reason}</p>
-            </div>
-            <div className="flex gap-1">
-              {!locked && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  data-action="retry"
-                  aria-label={`Retry ${contender.title}`}
-                  onClick={(event) => {
-                    returnFocus.toNextFailed(event.currentTarget);
-                    queue.retry(id);
-                  }}
-                >
-                  Retry
-                </Button>
-              )}
-              <Button
-                size="sm"
-                variant="ghost"
-                data-action="dismiss"
-                aria-label={`Dismiss ${contender.title}`}
-                onClick={(event) => {
-                  returnFocus.toNextFailed(event.currentTarget);
-                  queue.dismiss(id);
-                }}
-              >
-                Dismiss
-              </Button>
-            </div>
-          </li>
+        {failed.map((entry) => (
+          <FailedRow
+            key={entry.id}
+            entry={entry}
+            queue={queue}
+            locked={locked}
+            returnFocus={returnFocus}
+          />
         ))}
       </ul>
     </div>
@@ -294,6 +334,18 @@ export function ItemsPanel({
 
   const failed = entries.filter((entry) => entry.status === "failed");
   const saving = entries.filter((entry) => entry.status !== "failed");
+
+  // A failed contender that is in the list was saved, and only the reply was
+  // lost. Checked after every render, as the list may load before or after the
+  // failure is noticed, and before painting, so that it is never shown twice.
+  useLayoutEffect(() => {
+    if (!items || failed.length === 0) return;
+    const savedIds = new Set(items.map((item) => item.id));
+    const remaining = failed.filter((entry) => !savedIds.has(entry.id)).length;
+    if (remaining === failed.length) return;
+    returnFocus.beforeClearing(savedIds, remaining);
+    queue.clearSaved(savedIds);
+  });
 
   const refresh = () =>
     Promise.all([

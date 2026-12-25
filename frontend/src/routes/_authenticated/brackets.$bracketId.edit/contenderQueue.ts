@@ -16,7 +16,10 @@ export interface QueueEntry {
 interface QueueOptions<Saved> {
   save: (contender: NewContender, id: string) => Promise<Saved>;
   onSaved: (saved: Saved) => void;
-  /** Called each time the queue runs out of work or is stopped mid-run. */
+  /**
+   * Called when the contender list may be out of date: each time the queue runs
+   * out of work or is stopped mid-run, and after a dismissal while it is idle.
+   */
   onSettled: () => void;
   describeError: (error: unknown) => string;
 }
@@ -38,7 +41,7 @@ export function withSaved<T extends { id: string; createdAt: string }>(items: T[
  * so requests must not overlap. A failure doesn't hold up the rest: the entry
  * stays in the list as "failed" until it is retried (which moves it to the
  * end, where it lands in the bracket unless an earlier attempt had saved it
- * and only the reply was lost) or dismissed.
+ * and only the reply was lost), dismissed, or found to be saved after all.
  *
  * `subscribe` and `getSnapshot` fit React's `useSyncExternalStore`.
  */
@@ -80,13 +83,23 @@ export class ContenderQueue<Saved> {
     void this.run();
   }
 
-  /** Drops one failed entry, or every failed entry when no id is given. */
+  /**
+   * Drops one failed entry, or every failed entry when no id is given. It may
+   * have been saved without the list showing it yet, so the list is refreshed:
+   * now, or after the current run.
+   */
   dismiss(id?: string): void {
-    this.update(
-      this.entries.filter(
-        (entry) => entry.status !== "failed" || (id !== undefined && entry.id !== id),
-      ),
-    );
+    const dropped = this.dropFailed((entry) => id === undefined || entry.id === id);
+    if (dropped && !this.running) this.options.onSettled();
+  }
+
+  /**
+   * Drops the failed entries whose contender is in the bracket: it was saved,
+   * and only the reply was lost. An entry waiting or being sent is left to its
+   * own reply.
+   */
+  clearSaved(savedIds: ReadonlySet<string>): void {
+    this.dropFailed((entry) => savedIds.has(entry.id));
   }
 
   /** Resumes after `stop`. A new queue is already started. */
@@ -127,6 +140,14 @@ export class ContenderQueue<Saved> {
     }
     this.running = false;
     if (attempted) this.options.onSettled();
+  }
+
+  /** Returns whether there was anything to drop. */
+  private dropFailed(matches: (entry: QueueEntry) => boolean): boolean {
+    const kept = this.entries.filter((entry) => entry.status !== "failed" || !matches(entry));
+    if (kept.length === this.entries.length) return false;
+    this.update(kept);
+    return true;
   }
 
   private replace(id: string, replacement: QueueEntry): void {
