@@ -92,13 +92,14 @@ test("contendersFromFiles keeps valid files in order and names the rejected ones
 });
 
 test("publishBlockReason names every reason, and is null when nothing is outstanding", () => {
-  const clear = { saving: 0, failed: 0, hasUnsavedName: false };
+  const clear = { listLoaded: true, saving: 0, failed: 0, hasUnsavedName: false };
   assert.equal(publishBlockReason(clear), null);
+  assert.match(publishBlockReason({ ...clear, listLoaded: false }) ?? "", /list has loaded/);
   assert.match(publishBlockReason({ ...clear, saving: 1 }) ?? "", /still saving/);
   assert.match(publishBlockReason({ ...clear, failed: 1 }) ?? "", /failed to save/);
   assert.match(publishBlockReason({ ...clear, hasUnsavedName: true }) ?? "", /name field/);
   assert.match(
-    publishBlockReason({ saving: 1, failed: 1, hasUnsavedName: true }) ?? "",
-    /still saving.*failed to save.*name field/,
+    publishBlockReason({ listLoaded: false, saving: 1, failed: 1, hasUnsavedName: true }) ?? "",
+    /list has loaded.*still saving.*failed to save.*name field/,
   );
 });

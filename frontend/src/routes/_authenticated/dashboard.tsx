@@ -1,8 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { LoadProblem } from "@/components/load-problem";
 import { StatusPill } from "@/components/status-pill";
 import { bracketService, type BracketStatus, type BracketWithRounds } from "@/services";
+import { loadProblem } from "@/lib/loadProblem";
 import { pageMeta } from "@/lib/pageMeta";
 import { queryKeys } from "@/lib/queryKeys";
 
@@ -27,7 +29,7 @@ function Row({ bracket }: { bracket: BracketWithRounds }) {
   const editable = bracket.status === "DRAFT" || bracket.status === "SCHEDULED";
   const content = (
     <div className="arena-panel flex items-center justify-between gap-4 p-5 transition-transform hover:-translate-y-0.5">
-      <div>
+      <div className="wrap-anywhere">
         <h3 className="text-lg">{bracket.title}</h3>
         <p className="mt-1 text-sm text-muted-foreground">
           {bracket.visibility === "PUBLIC" ? "Public" : "Private"} ·{" "}
@@ -53,10 +55,12 @@ function Row({ bracket }: { bracket: BracketWithRounds }) {
 }
 
 function Dashboard() {
-  const { data, isLoading } = useQuery({
+  const bracketsQuery = useQuery({
     queryKey: queryKeys.myBrackets(),
     queryFn: () => bracketService.listMine(),
   });
+  const { data } = bracketsQuery;
+  const problem = loadProblem([bracketsQuery]);
 
   return (
     <div className="mx-auto max-w-4xl px-4 pb-24 pt-10">
@@ -70,7 +74,9 @@ function Dashboard() {
         </Link>
       </div>
 
-      {isLoading && <p className="mt-8 text-sm text-muted-foreground">Loading…</p>}
+      {!data && !problem && <p className="mt-8 text-sm text-muted-foreground">Loading…</p>}
+
+      <LoadProblem problem={problem} />
 
       {data &&
         GROUPS.map((group) => {

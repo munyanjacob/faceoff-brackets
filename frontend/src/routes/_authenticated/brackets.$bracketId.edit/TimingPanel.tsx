@@ -1,21 +1,21 @@
-import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { bracketService, toServiceError } from "@/services";
+import { toServiceError, type BracketItem } from "@/services";
 import { totalRoundsFor, roundLabel } from "@/lib/bracket-logic";
-import { queryKeys } from "@/lib/queryKeys";
 import type { Timing } from "./useTiming";
 
-export function TimingPanel({ bracketId, timing }: { bracketId: string; timing: Timing }) {
+export function TimingPanel({
+  items,
+  timing,
+}: {
+  items: BracketItem[] | undefined;
+  timing: Timing;
+}) {
   const { form, change, save, request, fieldsRef } = timing;
   const saveRequest = request?.kind === "save" ? request : undefined;
   const { defaultMinutes, overrides, startMode, startAt } = form;
 
-  const { data: items } = useQuery({
-    queryKey: queryKeys.items(bracketId),
-    queryFn: () => bracketService.listItems(bracketId),
-  });
   const rounds = totalRoundsFor(items?.length ?? 0);
 
   return (

@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { LoadProblem } from "@/components/load-problem";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { bracketService, type BracketItem, type UpsertItemInput } from "@/services";
+import type { LoadProblem as Problem } from "@/lib/loadProblem";
 import { queryKeys } from "@/lib/queryKeys";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 import { AddContenders } from "./AddContenders";
@@ -307,6 +309,8 @@ function FailedContenders({
 
 export function ItemsPanel({
   bracketId,
+  items,
+  problem,
   locked,
   publishing,
   queue,
@@ -315,6 +319,10 @@ export function ItemsPanel({
   onHasUnsavedNameChange,
 }: {
   bracketId: string;
+  /** Undefined until the list has loaded. */
+  items: BracketItem[] | undefined;
+  /** Why there is no list, or null while it is loading or shown. */
+  problem: Problem | null;
   locked: boolean;
   publishing: boolean;
   queue: ContenderQueue<BracketItem>;
@@ -326,11 +334,6 @@ export function ItemsPanel({
   const [editingId, setEditingId] = useState<string | null>(null);
   const panelRef = useRef<HTMLElement>(null);
   const returnFocus = useReturnFocus(panelRef);
-
-  const { data: items } = useQuery({
-    queryKey: queryKeys.items(bracketId),
-    queryFn: () => bracketService.listItems(bracketId),
-  });
 
   const failed = entries.filter((entry) => entry.status === "failed");
   const saving = entries.filter((entry) => entry.status !== "failed");
@@ -385,8 +388,14 @@ export function ItemsPanel({
       <fieldset disabled={publishing} className="min-w-0">
         <h2 className="text-stencil text-xl">Contenders</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          {items ? `${items.length} in the field` : "Loading…"}
-          {!locked && " — at least 2 are needed to publish."}
+          {problem ? (
+            !locked && "At least 2 are needed to publish."
+          ) : (
+            <>
+              {items ? `${items.length} in the field` : "Loading…"}
+              {!locked && " — at least 2 are needed to publish."}
+            </>
+          )}
         </p>
 
         {!locked && (
@@ -409,6 +418,8 @@ export function ItemsPanel({
             returnFocus={returnFocus}
           />
         )}
+
+        <LoadProblem problem={problem} />
 
         <ul data-contender-list tabIndex={-1} aria-label="Contenders" className="mt-5 space-y-3">
           {items?.map((item) =>

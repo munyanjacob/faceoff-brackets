@@ -1,14 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
-import { bracketService } from "@/services";
+import type { BracketItem } from "@/services";
 import { generateFirstRound, roundLabel, totalRoundsFor } from "@/lib/bracket-logic";
-import { queryKeys } from "@/lib/queryKeys";
 
-export function StructurePreview({ bracketId }: { bracketId: string }) {
-  const { data: items } = useQuery({
-    queryKey: queryKeys.items(bracketId),
-    queryFn: () => bracketService.listItems(bracketId),
-  });
-
+export function StructurePreview({ items }: { items: BracketItem[] | undefined }) {
   if (!items || items.length < 2) return null;
   const rounds = totalRoundsFor(items.length);
   const pairings = generateFirstRound(items);

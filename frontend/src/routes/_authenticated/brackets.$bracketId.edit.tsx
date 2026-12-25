@@ -2,12 +2,15 @@ import { useEffect, useState } from "react";
 import { createFileRoute, Link, useBlocker, useNavigate, useRouter } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { LoadProblem } from "@/components/load-problem";
 import { StatusPill } from "@/components/status-pill";
-import { bracketService, toServiceError, type BracketDetail } from "@/services";
+import { bracketService, toServiceError, type BracketDetail, type BracketItem } from "@/services";
 import { addLeaveGuard } from "@/lib/leaveGuard";
+import { loadProblem, type LoadProblem as Problem } from "@/lib/loadProblem";
 import { pageMeta } from "@/lib/pageMeta";
 import { queryKeys } from "@/lib/queryKeys";
 import { publishBlockReason } from "./brackets.$bracketId.edit/contenderInput";
+import { isCreatorOnly } from "./brackets.$bracketId.edit/creatorOnly";
 import {
   draftRequestOptions,
   refreshAfterFailure,
@@ -34,27 +37,68 @@ export const Route = createFileRoute("/_authenticated/brackets/$bracketId/edit")
 
 function EditBracket() {
   const { bracketId } = Route.useParams();
-  const { data: bracket, isLoading } = useQuery({
+  // Keyed so that contenders still being saved never carry over to another bracket.
+  return <EditPage key={bracketId} bracketId={bracketId} />;
+}
+
+function EditPage({ bracketId }: { bracketId: string }) {
+  const bracketQuery = useQuery({
     queryKey: queryKeys.bracket(bracketId),
     queryFn: () => bracketService.get(bracketId),
   });
+  const bracket = bracketQuery.data;
 
-  if (isLoading) {
-    return <p className="mx-auto max-w-4xl px-4 pt-10 text-sm text-muted-foreground">Loading…</p>;
-  }
-  if (!bracket) {
+  const itemsQuery = useQuery({
+    queryKey: queryKeys.items(bracketId),
+    queryFn: () => bracketService.listItems(bracketId),
+    enabled: bracket !== undefined,
+  });
+  const [wasCreatorOnly, setCreatorOnly] = useState(false);
+  const creatorOnly = isCreatorOnly(itemsQuery, wasCreatorOnly);
+  if (creatorOnly !== wasCreatorOnly) setCreatorOnly(creatorOnly);
+
+  if (bracket && !creatorOnly) {
     return (
-      <p className="mx-auto max-w-4xl px-4 pt-10 text-sm text-muted-foreground">
-        This bracket could not be found.
-      </p>
+      <BracketEditor
+        bracket={bracket}
+        items={itemsQuery.data}
+        itemsProblem={loadProblem([itemsQuery])}
+      />
     );
   }
 
-  // Keyed so that contenders still being saved never carry over to another bracket.
-  return <BracketEditor key={bracketId} bracket={bracket} />;
+  const problem: Problem | null = bracket
+    ? { kind: "missing", message: "Only this bracket's creator can edit it." }
+    : loadProblem([bracketQuery]);
+
+  return (
+    <div className="mx-auto max-w-4xl px-4 pb-24 pt-10">
+      {!problem && <p className="text-sm text-muted-foreground">Loading…</p>}
+      <LoadProblem problem={problem}>
+        <Button asChild variant="outline">
+          {bracket ? (
+            <Link to="/brackets/$bracketId" params={{ bracketId }}>
+              View public page
+            </Link>
+          ) : (
+            <Link to="/dashboard">My brackets</Link>
+          )}
+        </Button>
+      </LoadProblem>
+    </div>
+  );
 }
 
-function BracketEditor({ bracket }: { bracket: BracketDetail }) {
+function BracketEditor({
+  bracket,
+  items,
+  itemsProblem,
+}: {
+  bracket: BracketDetail;
+  /** Undefined until the contender list has loaded. */
+  items: BracketItem[] | undefined;
+  itemsProblem: Problem | null;
+}) {
   const bracketId = bracket.id;
   const navigate = useNavigate();
   const router = useRouter();
@@ -76,7 +120,12 @@ function BracketEditor({ bracket }: { bracket: BracketDetail }) {
 
   const failed = entries.filter((entry) => entry.status === "failed").length;
   const saving = entries.length - failed + changesSaving;
-  const blockReason = publishBlockReason({ saving, failed, hasUnsavedName });
+  const blockReason = publishBlockReason({
+    listLoaded: items !== undefined,
+    saving,
+    failed,
+    hasUnsavedName,
+  });
 
   const hasUnsavedContenders = () => queue.getSnapshot().length > 0 || changesSaving > 0;
   const confirmLoss = (question: string) =>
@@ -124,7 +173,7 @@ function BracketEditor({ bracket }: { bracket: BracketDetail }) {
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-4 pb-24 pt-10">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
+        <div className="wrap-anywhere">
           <p className="label-kicker">Creator desk</p>
           <h1 className="text-stencil mt-3 text-4xl">{bracket.title}</h1>
           {bracket.description && (
@@ -143,6 +192,8 @@ function BracketEditor({ bracket }: { bracket: BracketDetail }) {
 
       <ItemsPanel
         bracketId={bracketId}
+        items={items}
+        problem={itemsProblem}
         locked={locked}
         publishing={publishing}
         queue={queue}
@@ -150,8 +201,8 @@ function BracketEditor({ bracket }: { bracket: BracketDetail }) {
         trackSave={trackSave}
         onHasUnsavedNameChange={setHasUnsavedName}
       />
-      <StructurePreview bracketId={bracketId} />
-      {!locked && <TimingPanel bracketId={bracketId} timing={timing} />}
+      <StructurePreview items={items} />
+      {!locked && <TimingPanel items={items} timing={timing} />}
 
       {!locked && (
         <section className="arena-panel p-6">
