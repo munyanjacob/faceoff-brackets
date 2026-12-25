@@ -24,6 +24,11 @@ export const BRACKET_NOT_FOUND_MESSAGE = "This bracket no longer exists.";
  * bracket. */
 export const ITEM_NOT_FOUND_MESSAGE = "This item no longer exists.";
 
+/** `ITEM_ID_CONFLICT` message for adding an item with an ID that another
+ * bracket's item already has. Must not say anything about that item. */
+export const ITEM_ID_CONFLICT_MESSAGE =
+  "This contender's ID is already in use. Add it again as a new contender.";
+
 /** The 404 `NOT_FOUND` message for a comment id that doesn't exist within its
  * matchup and bracket. */
 export const COMMENT_NOT_FOUND_MESSAGE = "This comment no longer exists.";

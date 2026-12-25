@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { bracketService, toServiceError, type BracketItem } from "@/services";
 import { queryKeys } from "@/lib/queryKeys";
-import { ContenderQueue } from "./contenderQueue";
+import { ContenderQueue, withSaved } from "./contenderQueue";
 
 /**
  * The save queue for one bracket's new contenders. It belongs to the component
@@ -13,11 +13,12 @@ export function useContenderQueue(bracketId: string) {
   const [queue] = useState(
     () =>
       new ContenderQueue<BracketItem>({
-        save: (contender) => bracketService.addItem(bracketId, contender),
+        save: (contender, id) => bracketService.addItem(bracketId, { ...contender, id }),
         // Show each one straight away; refetch only once the batch is done.
         onSaved: (item) =>
-          queryClient.setQueryData<BracketItem[]>(queryKeys.items(bracketId), (items) =>
-            items && !items.some((existing) => existing.id === item.id) ? [...items, item] : items,
+          queryClient.setQueryData<BracketItem[]>(
+            queryKeys.items(bracketId),
+            (items) => items && withSaved(items, item),
           ),
         onSettled: () => {
           void queryClient.invalidateQueries({ queryKey: queryKeys.items(bracketId) });

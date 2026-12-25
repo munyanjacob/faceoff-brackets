@@ -1,5 +1,9 @@
+import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { validateBracketItemForm } from "@/app/dashboard/brackets/[id]/edit/validation";
+import {
+  validateBracketItemForm,
+  validateNewItemId,
+} from "@/app/dashboard/brackets/[id]/edit/validation";
 import { uploadBracketItemImage } from "@/app/dashboard/brackets/[id]/edit/image-upload";
 
 /**
@@ -31,18 +35,43 @@ export type ItemOwningBracket = NonNullable<
   Awaited<ReturnType<typeof prisma.bracket.findFirst>>
 >;
 
+type UsedIdOutcome =
+  | { kind: "itemIdConflict" }
+  | {
+      kind: "alreadyAdded";
+      item: NonNullable<Awaited<ReturnType<typeof prisma.bracketItem.findUnique>>>;
+    };
+
+/** What adding an item with this ID must return, or null if the ID is free. */
+async function findUsedId(
+  bracketId: string,
+  id: string
+): Promise<UsedIdOutcome | null> {
+  const item = await prisma.bracketItem.findUnique({ where: { id } });
+  if (!item) {
+    return null;
+  }
+  return item.bracketId === bracketId
+    ? { kind: "alreadyAdded", item }
+    : { kind: "itemIdConflict" };
+}
+
 type AddItemOutcome =
   | { kind: "notDraft" }
   | { kind: "validationError"; message: string }
+  | UsedIdOutcome
   | { kind: "imageUploadFailed" }
   | { kind: "created"; item: Awaited<ReturnType<typeof prisma.bracketItem.create>> };
 
 /**
  * Order mirrors both entry points exactly: DRAFT status (409/`NOT_DRAFT`)
- * -> form validation (400) -> image upload, if any (502/
- * `IMAGE_UPLOAD_FAILED`) -> create. Only a validated, non-null `image`
- * triggers an upload; a rejected title never reaches this (validation ran
- * first), so a bad title can never trigger a needless upload.
+ * -> form validation (400) -> ID already used, if one was sent -> image
+ * upload, if any (502/`IMAGE_UPLOAD_FAILED`) -> create. Only a validated,
+ * non-null `image` triggers an upload; a rejected title never reaches this
+ * (validation ran first), so a bad title can never trigger a needless upload.
+ *
+ * A caller that sends an `id` can safely repeat the request (issue #97): the
+ * saved item comes back as it is now, whatever else the repeat contains.
  */
 export async function addBracketItemCore(
   bracket: ItemOwningBracket,
@@ -56,6 +85,18 @@ export async function addBracketItemCore(
   if (!validated.ok) {
     return { kind: "validationError", message: validated.error };
   }
+  const validatedId = validateNewItemId(formData);
+  if (!validatedId.ok) {
+    return { kind: "validationError", message: validatedId.error };
+  }
+  const { id } = validatedId;
+
+  if (id) {
+    const used = await findUsedId(bracket.id, id);
+    if (used) {
+      return used;
+    }
+  }
 
   let imageUrl: string | null = null;
   if (validated.data.image) {
@@ -66,16 +107,31 @@ export async function addBracketItemCore(
     }
   }
 
-  const item = await prisma.bracketItem.create({
-    data: {
-      bracketId: bracket.id,
-      title: validated.data.title,
-      description: validated.data.description,
-      imageUrl,
-    },
-  });
-
-  return { kind: "created", item };
+  try {
+    const item = await prisma.bracketItem.create({
+      data: {
+        id,
+        bracketId: bracket.id,
+        title: validated.data.title,
+        description: validated.data.description,
+        imageUrl,
+      },
+    });
+    return { kind: "created", item };
+  } catch (err) {
+    // A simultaneous request with the same ID was saved after the check above.
+    if (
+      id &&
+      err instanceof Prisma.PrismaClientKnownRequestError &&
+      err.code === "P2002"
+    ) {
+      const used = await findUsedId(bracket.id, id);
+      if (used) {
+        return used;
+      }
+    }
+    throw err;
+  }
 }
 
 type FindOwnedItemOutcome =

@@ -1,5 +1,6 @@
 import { transport } from "./transport";
 import type {
+  AddItemInput,
   Bracket,
   BracketDetail,
   BracketItem,
@@ -16,7 +17,7 @@ export const bracketService = {
   create: (input: CreateBracketRequest): Promise<Bracket> => transport.createBracket(input),
   get: (bracketId: string): Promise<BracketDetail> => transport.getBracket(bracketId),
   listItems: (bracketId: string): Promise<BracketItem[]> => transport.listItems(bracketId),
-  addItem: (bracketId: string, input: UpsertItemInput): Promise<BracketItem> =>
+  addItem: (bracketId: string, input: AddItemInput): Promise<BracketItem> =>
     transport.addItem(bracketId, input),
   updateItem: (bracketId: string, itemId: string, input: UpsertItemInput): Promise<BracketItem> =>
     transport.updateItem(bracketId, itemId, input),

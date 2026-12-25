@@ -2,18 +2,19 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate as tick } from "node:timers/promises";
 import type { NewContender } from "./contenderInput.ts";
-import { ContenderQueue } from "./contenderQueue.ts";
+import { ContenderQueue, withSaved } from "./contenderQueue.ts";
 
 /** A queue against a fake server whose requests finish only when told to. */
 function setup() {
-  const requests: { title: string; finish: (error?: Error) => Promise<void> }[] = [];
+  const requests: { title: string; id: string; finish: (error?: Error) => Promise<void> }[] = [];
   const saved: string[] = [];
   const counts = { settled: 0 };
   const queue = new ContenderQueue<string>({
-    save: (contender) =>
+    save: (contender, id) =>
       new Promise((resolve, reject) => {
         requests.push({
           title: contender.title,
+          id,
           finish: async (error) => {
             if (error) reject(error);
             else resolve(contender.title);
@@ -77,6 +78,33 @@ test("retry sends only the failed contender, after anything already waiting", as
   assert.deepEqual(saved, ["B", "C", "A"]);
   assert.equal(requests.length, 4);
   assert.deepEqual(state(), []);
+});
+
+test("every attempt for one contender uses the same id, and no other contender does", async () => {
+  const { queue, requests } = setup();
+  queue.add(named("A", "A"));
+  await requests[0]?.finish(new Error("no"));
+  await requests[1]?.finish();
+  queue.retry(queue.getSnapshot()[0]?.id);
+  await requests[2]?.finish(new Error("no"));
+  queue.retry();
+  await requests[3]?.finish();
+
+  const [first, second, ...retries] = requests.map((request) => request.id);
+  assert.notEqual(first, second);
+  assert.deepEqual(retries, [first, first]);
+  assert.deepEqual(queue.getSnapshot(), []);
+});
+
+test("a saved contender is listed in bracket order, once", () => {
+  const item = (id: string, second: number) => {
+    return { id, createdAt: `2026-01-01T00:00:0${second}.000Z` };
+  };
+  const [a, b, c] = [item("a", 1), item("b", 2), item("c", 3)];
+  assert.deepEqual(withSaved([a, b], c), [a, b, c]);
+  assert.deepEqual(withSaved([b, c], a), [a, b, c]);
+  assert.deepEqual(withSaved([a, c], b), [a, b, c]);
+  assert.deepEqual(withSaved([a, b], { ...a, createdAt: c.createdAt }), [a, b]);
 });
 
 test("retry and dismiss without an id cover every failed contender and nothing else", async () => {

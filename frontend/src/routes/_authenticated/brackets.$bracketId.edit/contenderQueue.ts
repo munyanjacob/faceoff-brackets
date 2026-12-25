@@ -1,7 +1,12 @@
+import { newUuid } from "../../../lib/uuid.ts";
 import type { NewContender } from "./contenderInput.ts";
 
 export interface QueueEntry {
-  id: number;
+  /**
+   * Also the ID the contender is saved under. It stays the same on every
+   * attempt, so the server can tell a retry from a second contender.
+   */
+  id: string;
   contender: NewContender;
   status: "waiting" | "saving" | "failed";
   /** Why it failed; null unless `status` is "failed". */
@@ -9,11 +14,21 @@ export interface QueueEntry {
 }
 
 interface QueueOptions<Saved> {
-  save: (contender: NewContender) => Promise<Saved>;
+  save: (contender: NewContender, id: string) => Promise<Saved>;
   onSaved: (saved: Saved) => void;
   /** Called each time the queue runs out of work or is stopped mid-run. */
   onSettled: () => void;
   describeError: (error: unknown) => string;
+}
+
+/**
+ * Adds a saved contender to the list, in bracket order. A retried one may have
+ * been saved before others that are already listed.
+ */
+export function withSaved<T extends { id: string; createdAt: string }>(items: T[], saved: T): T[] {
+  if (items.some((item) => item.id === saved.id)) return items;
+  const isLater = (item: T) => item.createdAt > saved.createdAt;
+  return [...items.filter((item) => !isLater(item)), saved, ...items.filter(isLater)];
 }
 
 /**
@@ -22,7 +37,8 @@ interface QueueOptions<Saved> {
  * Bracket order is the server's `createdAt`, which decides pairings and byes,
  * so requests must not overlap. A failure doesn't hold up the rest: the entry
  * stays in the list as "failed" until it is retried (which moves it to the
- * end, matching where it will land in the bracket) or dismissed.
+ * end, where it lands in the bracket unless an earlier attempt had saved it
+ * and only the reply was lost) or dismissed.
  *
  * `subscribe` and `getSnapshot` fit React's `useSyncExternalStore`.
  */
@@ -30,7 +46,6 @@ export class ContenderQueue<Saved> {
   private entries: readonly QueueEntry[] = [];
   private readonly listeners = new Set<() => void>();
   private readonly options: QueueOptions<Saved>;
-  private nextId = 1;
   private running = false;
   private stopped = false;
 
@@ -47,14 +62,14 @@ export class ContenderQueue<Saved> {
 
   add(contenders: NewContender[]): void {
     const added = contenders.map((contender): QueueEntry => {
-      return { id: this.nextId++, contender, status: "waiting", reason: null };
+      return { id: newUuid(), contender, status: "waiting", reason: null };
     });
     this.update([...this.entries, ...added]);
     void this.run();
   }
 
   /** Retries one failed entry, or every failed entry when no id is given. */
-  retry(id?: number): void {
+  retry(id?: string): void {
     const retrying = this.entries.filter(
       (entry) => entry.status === "failed" && (id === undefined || entry.id === id),
     );
@@ -66,7 +81,7 @@ export class ContenderQueue<Saved> {
   }
 
   /** Drops one failed entry, or every failed entry when no id is given. */
-  dismiss(id?: number): void {
+  dismiss(id?: string): void {
     this.update(
       this.entries.filter(
         (entry) => entry.status !== "failed" || (id !== undefined && entry.id !== id),
@@ -97,7 +112,7 @@ export class ContenderQueue<Saved> {
 
       let saved: Saved;
       try {
-        saved = await this.options.save(next.contender);
+        saved = await this.options.save(next.contender, next.id);
       } catch (error) {
         this.replace(next.id, {
           ...next,
@@ -114,7 +129,7 @@ export class ContenderQueue<Saved> {
     if (attempted) this.options.onSettled();
   }
 
-  private replace(id: number, replacement: QueueEntry): void {
+  private replace(id: string, replacement: QueueEntry): void {
     this.update(this.entries.map((entry) => (entry.id === id ? replacement : entry)));
   }
 

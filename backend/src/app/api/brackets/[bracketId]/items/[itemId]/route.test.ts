@@ -394,6 +394,26 @@ describe("PATCH /brackets/{bracketId}/items/{itemId}", () => {
 
     consoleError.mockRestore();
   });
+
+  it("ignores an id field, valid or not, and keeps the item's own id", async () => {
+    getAuthenticatedUserId.mockResolvedValue("creator-1");
+    bracketFindFirst.mockResolvedValue(DRAFT_BRACKET);
+    itemFindFirst.mockResolvedValue(EXISTING_ITEM);
+    itemUpdate.mockResolvedValue(EXISTING_ITEM);
+
+    for (const id of ["3f2b8c1e-5d4a-4b6f-9c7d-0a1b2c3d4e5f", "not-a-uuid"]) {
+      const response = await PATCH(
+        patchRequestFor("bracket-1", "item-1", { title: "New", id }, "Bearer token"),
+        paramsFor("bracket-1", "item-1")
+      );
+
+      expect(response.status).toBe(200);
+      expect(itemUpdate).toHaveBeenLastCalledWith({
+        where: { id: "item-1" },
+        data: { title: "New", description: null },
+      });
+    }
+  });
 });
 
 describe("DELETE /brackets/{bracketId}/items/{itemId}", () => {

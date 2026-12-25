@@ -53,6 +53,28 @@ export function validateBracketItemForm(
   };
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/**
+ * The optional `id` a caller may choose for a new item (issue #97), so that
+ * repeating the request doesn't add the item twice. `undefined` when none was
+ * sent. Lowercased because the database column is case-sensitive text.
+ *
+ * Separate from `validateBracketItemForm` because only adding accepts an ID.
+ */
+export function validateNewItemId(
+  formData: FormData
+): { ok: true; id: string | undefined } | { ok: false; error: string } {
+  const value = formData.get("id");
+  if (value === null) {
+    return { ok: true, id: undefined };
+  }
+  if (typeof value !== "string" || !UUID_PATTERN.test(value)) {
+    return { ok: false, error: "ID must be a valid UUID." };
+  }
+  return { ok: true, id: value.toLowerCase() };
+}
+
 type ImageValidationResult =
   | { ok: true; image: File | null }
   | { ok: false; error: string };

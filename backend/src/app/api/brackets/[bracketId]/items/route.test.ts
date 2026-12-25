@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Prisma } from "@/generated/prisma/client";
 
 // Unit-level: `@/lib/api/auth`, `@/lib/prisma`, and (for `POST`)
 // `@/app/dashboard/brackets/[id]/edit/image-upload` are mocked so this
@@ -16,6 +17,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const getAuthenticatedUserId = vi.fn();
 const findFirst = vi.fn();
 const findMany = vi.fn();
+const findUnique = vi.fn();
 const create = vi.fn();
 const uploadBracketItemImage = vi.fn();
 
@@ -27,7 +29,7 @@ vi.mock("@/lib/api/auth", async (importOriginal) => {
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     bracket: { findFirst },
-    bracketItem: { findMany, create },
+    bracketItem: { findMany, findUnique, create },
   },
 }));
 vi.mock("@/app/dashboard/brackets/[id]/edit/image-upload", () => ({
@@ -583,6 +585,180 @@ describe("POST /brackets/{bracketId}/items", () => {
     });
 
     consoleError.mockRestore();
+  });
+});
+
+describe("POST /brackets/{bracketId}/items with an id", () => {
+  const ID = "3f2b8c1e-5d4a-4b6f-9c7d-0a1b2c3d4e5f";
+  const SAVED = {
+    id: ID,
+    bracketId: "bracket-1",
+    title: "Edited after saving",
+    description: "Edited too",
+    imageUrl: "https://example.test/saved.png",
+    seed: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  };
+  const CONFLICT = {
+    code: "ITEM_ID_CONFLICT",
+    message:
+      "This contender's ID is already in use. Add it again as a new contender.",
+  };
+
+  beforeEach(() => {
+    for (const mock of [
+      getAuthenticatedUserId,
+      findFirst,
+      findUnique,
+      create,
+      uploadBracketItemImage,
+    ]) {
+      mock.mockReset();
+    }
+    getAuthenticatedUserId.mockResolvedValue("creator-1");
+    findFirst.mockResolvedValue({
+      id: "bracket-1",
+      creatorId: "creator-1",
+      status: "DRAFT",
+    });
+    findUnique.mockResolvedValue(null);
+    uploadBracketItemImage.mockResolvedValue("https://example.test/new.png");
+    create.mockImplementation(async ({ data }) => data);
+  });
+
+  function add(fields: Record<string, string | File>, token = "Bearer token") {
+    return POST(
+      postRequestFor("bracket-1", fields, token),
+      paramsFor("bracket-1")
+    );
+  }
+
+  function failWithDuplicateId() {
+    create.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
+        code: "P2002",
+        clientVersion: "test",
+      })
+    );
+  }
+
+  function expectNothingStored() {
+    expect(create).not.toHaveBeenCalled();
+    expect(uploadBracketItemImage).not.toHaveBeenCalled();
+  }
+
+  it("creates the item with a new id and returns 201", async () => {
+    const response = await add({ title: "Die Hard", id: ID });
+
+    expect(response.status).toBe(201);
+    expect((await response.json()).id).toBe(ID);
+    expect(create.mock.calls[0][0].data.id).toBe(ID);
+  });
+
+  it("looks up and saves an uppercase id in lowercase", async () => {
+    const response = await add({ title: "Die Hard", id: ID.toUpperCase() });
+
+    expect((await response.json()).id).toBe(ID);
+    expect(findUnique).toHaveBeenCalledWith({ where: { id: ID } });
+  });
+
+  it("adds two items when the same request is sent twice without an id", async () => {
+    for (const response of [
+      await add({ title: "Die Hard" }),
+      await add({ title: "Die Hard" }),
+    ]) {
+      expect(response.status).toBe(201);
+    }
+
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create.mock.calls[0][0].data.id).toBeUndefined();
+    expect(findUnique).not.toHaveBeenCalled();
+  });
+
+  it("returns 200 with the saved item for a repeat, whatever else it contains, and stores nothing", async () => {
+    findUnique.mockResolvedValue(SAVED);
+
+    for (const fields of [
+      { title: SAVED.title, description: SAVED.description, id: ID },
+      { title: "Other", description: "Other", image: pngFile(), id: ID },
+    ]) {
+      const response = await add(fields);
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toEqual(SAVED);
+    }
+    expectNothingStored();
+  });
+
+  it("returns 409 ITEM_ID_CONFLICT when another bracket uses the id, and stores nothing", async () => {
+    findUnique.mockResolvedValue({ ...SAVED, bracketId: "bracket-2" });
+
+    const response = await add({ title: "Die Hard", image: pngFile(), id: ID });
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual(CONFLICT);
+    expectNothingStored();
+  });
+
+  it.each(["", " ", "42", `${ID}0`, `${ID}\n`, ID.replaceAll("-", "")])(
+    "returns 400 for the invalid id %j and stores nothing",
+    async (id) => {
+      const response = await add({ title: "Die Hard", image: pngFile(), id });
+
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toEqual({
+        code: "VALIDATION_ERROR",
+        message: "ID must be a valid UUID.",
+      });
+      expect(findUnique).not.toHaveBeenCalled();
+      expectNothingStored();
+    }
+  );
+
+  it("returns the item saved by a simultaneous request with the same id", async () => {
+    findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(SAVED);
+    failWithDuplicateId();
+
+    const response = await add({ title: "Die Hard", id: ID });
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual(SAVED);
+  });
+
+  it("returns 409 when a simultaneous request used the same id in another bracket", async () => {
+    findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ ...SAVED, bracketId: "bracket-2" });
+    failWithDuplicateId();
+
+    const response = await add({ title: "Die Hard", id: ID });
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual(CONFLICT);
+  });
+
+  it("still runs the usual checks first for a repeat", async () => {
+    findUnique.mockResolvedValue(SAVED);
+    const repeat = { title: "Die Hard", id: ID };
+
+    expect((await add({ ...repeat, title: " " })).status).toBe(400);
+    const textFile = new File(["x"], "notes.txt", { type: "text/plain" });
+    expect((await add({ ...repeat, image: textFile })).status).toBe(400);
+
+    findFirst.mockResolvedValue({
+      id: "bracket-1",
+      creatorId: "creator-1",
+      status: "ACTIVE",
+    });
+    const notDraft = await add(repeat);
+    expect(notDraft.status).toBe(409);
+    expect((await notDraft.json()).code).toBe("NOT_DRAFT");
+
+    findFirst.mockResolvedValue(null);
+    expect((await add(repeat)).status).toBe(404);
+
+    getAuthenticatedUserId.mockResolvedValue(null);
+    expect((await add(repeat)).status).toBe(401);
+    expect(findUnique).not.toHaveBeenCalled();
   });
 });
 

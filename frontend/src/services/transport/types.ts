@@ -1,4 +1,5 @@
 import type {
+  AddItemInput,
   Bracket,
   BracketDetail,
   BracketItem,
@@ -36,7 +37,7 @@ export interface ApiTransport {
   createBracket(input: CreateBracketRequest): Promise<Bracket>;
   getBracket(bracketId: string): Promise<BracketDetail>;
   listItems(bracketId: string): Promise<BracketItem[]>;
-  addItem(bracketId: string, input: UpsertItemInput): Promise<BracketItem>;
+  addItem(bracketId: string, input: AddItemInput): Promise<BracketItem>;
   updateItem(bracketId: string, itemId: string, input: UpsertItemInput): Promise<BracketItem>;
   removeItem(bracketId: string, itemId: string): Promise<void>;
   updateRoundDuration(bracketId: string, input: UpdateRoundDurationRequest): Promise<Bracket>;
