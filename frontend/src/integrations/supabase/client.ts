@@ -1,12 +1,13 @@
 import { createClient } from "@supabase/supabase-js";
+import { isRenewal, renewalAnswer } from "@/lib/signInRenewal";
 import type { Database } from "./types";
 
 function isNewSupabaseApiKey(value: string): boolean {
   return value.startsWith("sb_publishable_") || value.startsWith("sb_secret_");
 }
 
-function createSupabaseFetch(supabaseKey: string): typeof fetch {
-  return (input, init) => {
+function createSupabaseFetch(supabaseKey: string, storedSignIn: () => string | null): typeof fetch {
+  return async (input, init) => {
     const headers = new Headers(
       typeof Request !== "undefined" && input instanceof Request ? input.headers : undefined,
     );
@@ -24,7 +25,9 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
     }
 
     headers.set("apikey", supabaseKey);
-    return fetch(input, { ...init, headers });
+    const response = await fetch(input, { ...init, headers });
+    const url = input instanceof Request ? input.url : String(input);
+    return isRenewal(url) ? renewalAnswer(response, storedSignIn(), Date.now()) : response;
   };
 }
 
@@ -45,13 +48,21 @@ function createSupabaseClient() {
     throw new Error(message);
   }
 
+  // The browser's localStorage is the session store; there is none during SSR.
+  const storage = typeof window === "undefined" ? undefined : localStorage;
+  // The client's own default. With another name, everyone would have to sign in again.
+  const storageKey = `sb-${new URL(SUPABASE_URL).hostname.split(".")[0]}-auth-token`;
+
   return createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     global: {
-      fetch: createSupabaseFetch(SUPABASE_PUBLISHABLE_KEY),
+      fetch: createSupabaseFetch(
+        SUPABASE_PUBLISHABLE_KEY,
+        () => storage?.getItem(storageKey) ?? null,
+      ),
     },
     auth: {
-      // The browser's localStorage is the session store; there is none during SSR.
-      storage: typeof window === "undefined" ? undefined : localStorage,
+      storage,
+      storageKey,
       persistSession: true,
       autoRefreshToken: true,
     },

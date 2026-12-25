@@ -11,6 +11,9 @@ import {
 } from "@/lib/signInCheck";
 import { ServiceError, toServiceError } from "./serviceError";
 
+/** An answer that the next check returns without asking again. */
+let knownAnswer: { user: User | null } | null = null;
+
 /**
  * Auth talks to the auth provider directly (specification §6) — the bracket
  * API only ever verifies the bearer token it issues.
@@ -60,6 +63,11 @@ export const authService = {
    * `SIGN_IN_UNCHECKED` error if the provider can't be reached or doesn't say.
    */
   async checkSignIn(): Promise<User | null> {
+    if (knownAnswer) {
+      const { user } = knownAnswer;
+      knownAnswer = null;
+      return user;
+    }
     const { data, error } = await supabase.auth
       .getUser()
       .catch((thrown: unknown) => ({ data: { user: null }, error: thrown }));
@@ -71,6 +79,11 @@ export const authService = {
     // one to appear, so it has to be gone from this browser first.
     if (await authService.getSession()) await supabase.auth.signOut({ scope: "local" });
     return null;
+  },
+
+  /** Makes the next check, right after this one, return the same answer. */
+  reuseAnswer(user: User | null): void {
+    knownAnswer = { user };
   },
 
   async logout(): Promise<void> {

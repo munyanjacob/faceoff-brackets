@@ -237,9 +237,13 @@ What the frontend's `authService` (§7.1) must still replicate, because it's gen
 **Checking the sign-in before a signed-in page.** Before opening `/dashboard`, `/brackets/new` or `/brackets/{id}/edit`, the frontend asks Supabase whether the stored sign-in is valid (`authService.checkSignIn()`). There are two ways this can go wrong:
 
 - **Not signed in.** No sign-in is stored, or Supabase answers that it is no longer valid: `AuthSessionMissingError`, or an `AuthApiError` with a 4xx status other than 408 and 429. A rejected sign-in is removed from this browser, and the sign-in page opens.
-- **Couldn't check.** Any other error, for example because Supabase can't be reached or has a server error. The stored sign-in stays, and so does the address. The page shows `We couldn't check whether you're signed in. Please try again.` with a **Try again** button. If the browser is offline, it shows the usual offline message instead, and checks again by itself once the connection is back.
+- **Couldn't check.** Any other error, for example because Supabase can't be reached, has a server error or answers "too many requests". The stored sign-in stays, and so does the address. The page shows `We couldn't check whether you're signed in. Please try again.` with a **Try again** button. If the browser is offline, it shows the usual offline message instead, and checks again by itself once the connection is back.
 
-`meansNotSignedIn()` in `frontend/src/lib/signInCheck.ts` tells the two apart. If the stored sign-in was due for renewal, Supabase's client retries for up to about 30 seconds, and then reuses a failed answer for up to a minute. **Try again** can show the message again during that time.
+`meansNotSignedIn()` in `frontend/src/lib/signInCheck.ts` tells the two apart.
+
+**Renewing an expired sign-in.** When this fails, Supabase's client deletes the stored sign-in and sends `SIGNED_OUT` to every tab, unless the status is one that it treats as temporary. 408, 429 and 507, for example, are not. `renewalAnswer()` in `frontend/src/lib/signInRenewal.ts` therefore turns every answer into a 503 that neither contains a new sign-in nor rejects the old one. A rejection is JSON with a 4xx status other than 408 and 429. While the old sign-in can still be used, answers are not changed, because the client then keeps using that one.
+
+If the stored sign-in was due for renewal, Supabase's client retries for up to about 30 seconds, and then reuses a failed answer for up to a minute. **Try again** can show the message again during that time.
 
 **Return page after signing in.** A visitor who signs in or creates an account from a bracket's public pages goes back to the page they came from. **Sign in** in the site header and on the voting page put that page in the sign-in page's address, as `/auth?returnTo=/brackets/{id}/matchups/{matchupId}`. Without a return page, signing in leads to `/dashboard`.
 

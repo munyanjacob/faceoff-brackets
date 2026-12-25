@@ -14,7 +14,7 @@ function isClientError(status: unknown): boolean {
 }
 
 /** 408 and 429 only say that the same request should be sent again later. */
-function isFinal(status: unknown): boolean {
+export function isFinal(status: unknown): boolean {
   return isClientError(status) && status !== 408 && status !== 429;
 }
 

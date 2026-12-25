@@ -44,9 +44,13 @@ export function SignInCheck({ error }: { error?: unknown }) {
     setChecking(true);
     const minimum = new Promise((resolve) => setTimeout(resolve, MIN_LOADING_MS));
     try {
-      await authService.checkSignIn();
+      const user = await authService.checkSignIn();
       // Opens the page, or the sign-in page. Not if the creator has left meanwhile.
-      if (shown.current) await router.invalidate();
+      if (shown.current) {
+        // The router checks too. If that failed, keyboard users would lose their place.
+        authService.reuseAnswer(user);
+        await router.invalidate();
+      }
     } catch {
       await minimum;
     }
