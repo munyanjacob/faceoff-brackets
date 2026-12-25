@@ -8,6 +8,8 @@ const itemUpdate = vi.fn();
 const itemDelete = vi.fn();
 const revalidatePath = vi.fn();
 const uploadBracketItemImage = vi.fn();
+// What the query that locks the bracket finds: by default, still a draft.
+const lockBracket = vi.fn(async () => [{ status: "DRAFT" }]);
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({
@@ -15,8 +17,8 @@ vi.mock("@/lib/supabase/server", () => ({
   })),
 }));
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
+vi.mock("@/lib/prisma", () => {
+  const db = {
     bracket: { findFirst: bracketFindFirst },
     bracketItem: {
       findFirst: itemFindFirst,
@@ -24,8 +26,15 @@ vi.mock("@/lib/prisma", () => ({
       update: itemUpdate,
       delete: itemDelete,
     },
-  },
-}));
+    $queryRaw: lockBracket,
+  };
+  return {
+    prisma: {
+      ...db,
+      $transaction: async (run: (tx: unknown) => Promise<unknown>) => run(db),
+    },
+  };
+});
 
 // `revalidatePath` needs a real Next.js request scope ("static generation
 // store") that Vitest doesn't provide, and throws "Invariant: static

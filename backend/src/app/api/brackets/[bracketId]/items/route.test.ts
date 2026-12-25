@@ -20,18 +20,27 @@ const findMany = vi.fn();
 const findUnique = vi.fn();
 const create = vi.fn();
 const uploadBracketItemImage = vi.fn();
+// What the query that locks the bracket finds: by default, still a draft.
+const lockBracket = vi.fn(async () => [{ status: "DRAFT" }]);
 
 vi.mock("@/lib/api/auth", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@/lib/api/auth")>();
   return { ...actual, getAuthenticatedUserId };
 });
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
+vi.mock("@/lib/prisma", () => {
+  const db = {
     bracket: { findFirst },
     bracketItem: { findMany, findUnique, create },
-  },
-}));
+    $queryRaw: lockBracket,
+  };
+  return {
+    prisma: {
+      ...db,
+      $transaction: async (run: (tx: unknown) => Promise<unknown>) => run(db),
+    },
+  };
+});
 vi.mock("@/app/dashboard/brackets/[id]/edit/image-upload", () => ({
   uploadBracketItemImage,
 }));
@@ -501,6 +510,37 @@ describe("POST /brackets/{bracketId}/items", () => {
     await expect(response.json()).resolves.toEqual({
       code: "IMAGE_UPLOAD_FAILED",
       message: "Failed to upload the image. Please try again.",
+    });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("returns 409 NOT_DRAFT and creates no row when the bracket is published during the image upload", async () => {
+    getAuthenticatedUserId.mockResolvedValue("creator-1");
+    findFirst.mockResolvedValue({
+      id: "bracket-1",
+      creatorId: "creator-1",
+      status: "DRAFT",
+    });
+    uploadBracketItemImage.mockImplementation(async () => {
+      lockBracket.mockResolvedValueOnce([{ status: "ACTIVE" }]);
+      return "https://example.test/new.png";
+    });
+
+    const response = await POST(
+      postRequestFor(
+        "bracket-1",
+        { title: "Die Hard", image: pngFile() },
+        "Bearer token"
+      ),
+      paramsFor("bracket-1")
+    );
+
+    expect(uploadBracketItemImage).toHaveBeenCalledTimes(1);
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({
+      code: "NOT_DRAFT",
+      message:
+        "This bracket is no longer a draft, so its items can't be changed.",
     });
     expect(create).not.toHaveBeenCalled();
   });

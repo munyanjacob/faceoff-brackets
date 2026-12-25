@@ -20,21 +20,30 @@ const itemFindFirst = vi.fn();
 const itemUpdate = vi.fn();
 const itemDelete = vi.fn();
 const uploadBracketItemImage = vi.fn();
+// What the query that locks the bracket finds: by default, still a draft.
+const lockBracket = vi.fn(async () => [{ status: "DRAFT" }]);
 
 vi.mock("@/lib/api/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api/auth")>();
   return { ...actual, getAuthenticatedUserId };
 });
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
+vi.mock("@/lib/prisma", () => {
+  const db = {
     bracket: { findFirst: bracketFindFirst },
     bracketItem: {
       findFirst: itemFindFirst,
       update: itemUpdate,
       delete: itemDelete,
     },
-  },
-}));
+    $queryRaw: lockBracket,
+  };
+  return {
+    prisma: {
+      ...db,
+      $transaction: async (run: (tx: unknown) => Promise<unknown>) => run(db),
+    },
+  };
+});
 vi.mock("@/app/dashboard/brackets/[id]/edit/image-upload", () => ({
   uploadBracketItemImage,
 }));
@@ -335,6 +344,41 @@ describe("PATCH /brackets/{bracketId}/items/{itemId}", () => {
     expect(itemUpdate).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["the bracket is published", 409, "NOT_DRAFT"],
+    ["the item is removed", 404, "NOT_FOUND"],
+  ])(
+    "updates no row when %s during the image upload",
+    async (_change, status, code) => {
+      getAuthenticatedUserId.mockResolvedValue("creator-1");
+      bracketFindFirst.mockResolvedValue(DRAFT_BRACKET);
+      itemFindFirst.mockResolvedValue(EXISTING_ITEM);
+      uploadBracketItemImage.mockImplementation(async () => {
+        if (status === 409) {
+          lockBracket.mockResolvedValueOnce([{ status: "SCHEDULED" }]);
+        } else {
+          itemFindFirst.mockResolvedValue(null);
+        }
+        return "https://example.test/new.png";
+      });
+
+      const response = await PATCH(
+        patchRequestFor(
+          "bracket-1",
+          "item-1",
+          { title: "Die Hard 2", image: pngFile() },
+          "Bearer token"
+        ),
+        paramsFor("bracket-1", "item-1")
+      );
+
+      expect(uploadBracketItemImage).toHaveBeenCalledTimes(1);
+      expect(response.status).toBe(status);
+      expect((await response.json()).code).toBe(code);
+      expect(itemUpdate).not.toHaveBeenCalled();
+    }
+  );
+
   it("applies CORS headers on the 401, 404, 409, 400, and 200 paths", async () => {
     getAuthenticatedUserId.mockResolvedValue(null);
     const unauthorized = await PATCH(
@@ -491,6 +535,22 @@ describe("DELETE /brackets/{bracketId}/items/{itemId}", () => {
       code: "NOT_FOUND",
       message: "This item no longer exists.",
     });
+    expect(itemDelete).not.toHaveBeenCalled();
+  });
+
+  it("returns 409 NOT_DRAFT and deletes nothing when the bracket is published after the first check", async () => {
+    getAuthenticatedUserId.mockResolvedValue("creator-1");
+    bracketFindFirst.mockResolvedValue(DRAFT_BRACKET);
+    itemFindFirst.mockResolvedValue(EXISTING_ITEM);
+    lockBracket.mockResolvedValueOnce([{ status: "ACTIVE" }]);
+
+    const response = await DELETE(
+      deleteRequestFor("bracket-1", "item-1", "Bearer token"),
+      paramsFor("bracket-1", "item-1")
+    );
+
+    expect(response.status).toBe(409);
+    expect((await response.json()).code).toBe("NOT_DRAFT");
     expect(itemDelete).not.toHaveBeenCalled();
   });
 
