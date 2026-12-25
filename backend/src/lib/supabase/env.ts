@@ -37,12 +37,22 @@ export function getSupabaseServiceRoleKey(): string {
 }
 
 /**
+ * For the server's short-lived clients: keep no session and start no token
+ * renewal. With the defaults, Supabase's client starts a 30-second timer
+ * outside a browser that is never stopped, so every client stays in memory
+ * (issue #133).
+ */
+const NO_SESSION = {
+  auth: { autoRefreshToken: false, persistSession: false },
+};
+
+/**
  * Builds a plain `@supabase/supabase-js` client authenticated with the anon
  * key - for callers that don't need `@supabase/ssr`'s cookie-bound session
  * handling (e.g. verifying a caller-supplied bearer token directly).
  */
 export function createSupabaseAnonClient(): SupabaseClient {
-  return createClient(getSupabaseUrl(), getSupabaseAnonKey());
+  return createClient(getSupabaseUrl(), getSupabaseAnonKey(), NO_SESSION);
 }
 
 /**
@@ -51,5 +61,5 @@ export function createSupabaseAnonClient(): SupabaseClient {
  * Server-only - never call this from code that runs in the browser.
  */
 export function createSupabaseServiceRoleClient(): SupabaseClient {
-  return createClient(getSupabaseUrl(), getSupabaseServiceRoleKey());
+  return createClient(getSupabaseUrl(), getSupabaseServiceRoleKey(), NO_SESSION);
 }
