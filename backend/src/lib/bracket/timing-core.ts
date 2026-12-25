@@ -13,7 +13,7 @@ import { inBracketTurn } from "@/lib/bracket/change-line";
  * waits and then reads the new timing (see `withLockedDraft` in
  * `./publish-core.ts`).
  *
- * That wait would hold a database connection, so the update first waits for its
+ * That wait holds a database connection, so the update first waits for its
  * turn in `./change-line.ts`, like every other change to the bracket. Throws if
  * the line is full or the wait too long (issue #124).
  *

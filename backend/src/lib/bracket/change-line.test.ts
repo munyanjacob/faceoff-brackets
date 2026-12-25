@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { inBracketTurn, MAX_WAIT_MS, MAX_WAITING } from "./change-line";
+import {
+  inBracketTurn,
+  MAX_RUNNING,
+  MAX_WAIT_MS,
+  MAX_WAITING,
+} from "./change-line";
 
 const FULL = "Too many changes to this bracket are waiting.";
 const TOO_LONG = "Waited too long to change this bracket.";
@@ -42,44 +47,72 @@ describe("inBracketTurn", () => {
     vi.useRealTimers();
   });
 
-  it("runs changes to one bracket one at a time, in order of arrival", async () => {
-    const changes = ["a", "b", "c"].map((name) => change(name));
+  it("runs changes to one bracket two at a time, in order of arrival", async () => {
+    expect(MAX_RUNNING).toBe(2);
+    const changes = ["a", "b", "c", "d", "e"].map((name) => change(name));
     await settle();
-    expect(started).toEqual(["a"]);
+    expect(started).toEqual(["a", "b"]);
 
     changes[0].finish();
     await expect(changes[0].result).resolves.toBe("a");
     await settle();
-    expect(started).toEqual(["a", "b"]);
+    expect(started).toEqual(["a", "b", "c"]);
 
+    // The two that are running can end in any order.
+    changes[2].finish();
+    await settle();
+    expect(started).toEqual(["a", "b", "c", "d"]);
     changes[1].finish();
     await settle();
+    expect(started).toEqual(["a", "b", "c", "d", "e"]);
+    changes[3].finish();
+    changes[4].finish();
+    await settle();
+  });
+
+  it("makes room when a change ends and none are waiting", async () => {
+    const [a, b] = [change("a"), change("b")];
+    a.finish();
+    await settle();
+    const [c, d] = [change("c"), change("d")];
+    await settle();
     expect(started).toEqual(["a", "b", "c"]);
-    changes[2].finish();
+    b.finish();
+    await settle();
+    expect(started).toEqual(["a", "b", "c", "d"]);
+    c.finish();
+    d.finish();
     await settle();
   });
 
   it("lets changes to different brackets run at the same time", async () => {
-    const changes = [change("a", "bracket-1"), change("b", "bracket-2")];
+    const changes = [
+      change("a"),
+      change("b"),
+      change("waiting"),
+      change("other", "bracket-2"),
+    ];
     await settle();
-    expect(started).toEqual(["a", "b"]);
+    expect(started).toEqual(["a", "b", "other"]);
     changes.forEach(({ finish }) => finish());
     await settle();
   });
 
   it("makes room for the next change when one fails", async () => {
-    const first = change("a");
-    const second = change("b");
-    first.fail(new Error("The database is down."));
-    await expect(first.result).resolves.toBe("The database is down.");
+    const [a, b, c, d] = ["a", "b", "c", "d"].map((name) => change(name));
+    for (const failing of [a, b]) {
+      failing.fail(new Error("The database is down."));
+      await expect(failing.result).resolves.toBe("The database is down.");
+    }
     await settle();
-    expect(started).toEqual(["a", "b"]);
-    second.finish();
+    expect(started).toEqual(["a", "b", "c", "d"]);
+    c.finish();
+    d.finish();
     await settle();
   });
 
   it("refuses a change at once when the most allowed are waiting", async () => {
-    const running = change("running");
+    const running = [change("running 1"), change("running 2")];
     const waiting = Array.from({ length: MAX_WAITING }, (_, i) =>
       change(`waiting ${i}`)
     );
@@ -87,23 +120,23 @@ describe("inBracketTurn", () => {
     await expect(change("too many").result).resolves.toBe(FULL);
     const other = change("other", "bracket-2");
     await settle();
-    expect(started).toEqual(["running", "other"]);
+    expect(started).toEqual(["running 1", "running 2", "other"]);
 
     // One place is free again once the next change has started.
-    running.finish();
+    running[0].finish();
     await settle();
     const last = change("last");
     await expect(change("too many").result).resolves.toBe(FULL);
 
-    [...waiting, last, other].forEach(({ finish }) => finish());
+    [running[1], ...waiting, last, other].forEach(({ finish }) => finish());
     await expect(last.result).resolves.toBe("last");
-    expect(started).toHaveLength(MAX_WAITING + 3);
+    expect(started).toHaveLength(MAX_WAITING + 4);
     expect(started).not.toContain("too many");
     expect(started.at(-1)).toBe("last");
   });
 
   it("refuses a change that has waited too long, and never runs it", async () => {
-    const running = change("running");
+    const running = [change("running 1"), change("running 2")];
     const tooLate = change("too late");
     let refused = false;
     tooLate.result.then(() => (refused = true));
@@ -117,17 +150,18 @@ describe("inBracketTurn", () => {
     await expect(tooLate.result).resolves.toBe(TOO_LONG);
 
     // The others keep their places.
-    running.finish();
+    running[0].finish();
     await settle();
-    expect(started).toEqual(["running", "later"]);
+    expect(started).toEqual(["running 1", "running 2", "later"]);
+    running[1].finish();
     later.finish();
     await settle();
   });
 
   it("doesn't limit how long a change runs once it has started", async () => {
-    const running = change("running");
+    const running = [change("running 1"), change("running 2")];
     const next = change("next");
-    running.finish();
+    running.forEach(({ finish }) => finish());
     await settle();
     await vi.advanceTimersByTimeAsync(MAX_WAIT_MS * 2);
     next.finish();
@@ -141,12 +175,14 @@ describe("inBracketTurn", () => {
 
     const first = change("a");
     const second = change("b", "bracket-1", copy.inBracketTurn);
-    await settle();
-    expect(started).toEqual(["a"]);
-    first.finish();
+    const third = change("c", "bracket-1", copy.inBracketTurn);
     await settle();
     expect(started).toEqual(["a", "b"]);
+    first.finish();
+    await settle();
+    expect(started).toEqual(["a", "b", "c"]);
     second.finish();
+    third.finish();
     await settle();
   });
 });

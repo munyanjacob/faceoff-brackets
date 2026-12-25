@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { inBracketTurn, MAX_WAIT_MS, MAX_WAITING } from "./change-line";
+import {
+  inBracketTurn,
+  MAX_RUNNING,
+  MAX_WAIT_MS,
+  MAX_WAITING,
+} from "./change-line";
 
 /**
  * Every change to a draft bracket waits for its turn before it asks for a
@@ -180,8 +185,8 @@ const CHANGES = [
   },
 ];
 
-describe("a change to a bracket that is already being changed", () => {
-  /** Ends the change that has the turn. */
+describe("a change to a bracket that already has two changes running", () => {
+  /** Ends the changes that are running. */
   let finish: () => void;
   let turns: Promise<unknown>[];
 
@@ -190,12 +195,10 @@ describe("a change to a bracket that is already being changed", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     connect.mockClear();
     upload.mockClear();
-    turns = [
-      inBracketTurn(
-        "bracket-1",
-        () => new Promise<void>((resolve) => (finish = resolve))
-      ),
-    ];
+    const running = new Promise<void>((resolve) => (finish = resolve));
+    turns = Array.from({ length: MAX_RUNNING }, () =>
+      inBracketTurn("bracket-1", () => running)
+    );
   });
   afterEach(async () => {
     finish();

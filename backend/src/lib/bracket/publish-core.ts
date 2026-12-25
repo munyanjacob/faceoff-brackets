@@ -46,9 +46,9 @@ export type PublishBracketOutcome =
  * #99). Publishing and every contender change go through this, so they wait
  * for each other instead of acting on a status that is about to change.
  *
- * On this server they wait in `./change-line.ts`, before asking for a database
- * connection. The lock is for changes on other servers. Throws if the line is
- * full or the wait too long (issue #124).
+ * On this server, all but two of them wait in `./change-line.ts`, before asking
+ * for a database connection. The lock is for those two and for changes on other
+ * servers. Throws if the line is full or the wait too long (issue #124).
  *
  * Read anything the change depends on through `tx`, inside `run`: each
  * statement then sees what the previous lock holder committed. Keep `run`
@@ -71,7 +71,7 @@ export async function withLockedDraft<T>(
         return run(tx);
       },
       // Longer than Prisma's defaults (2s and 5s), because the time spent
-      // waiting for a connection or for another server's change counts too.
+      // waiting for a connection or for the lock counts too.
       { maxWait: 10_000, timeout: 15_000 }
     )
   );

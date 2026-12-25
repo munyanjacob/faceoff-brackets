@@ -5,34 +5,50 @@
  * for the database's lock holds a connection meanwhile, so a burst of changes
  * could use up all of this server's connections. Waiting here takes none.
  *
+ * Two changes to a bracket can have a connection: one saves while the next one
+ * waits for the lock, ready to save as soon as it is free. With only one, each
+ * change would first have to start its transaction, which makes a burst about
+ * twice as slow.
+ *
  * Each server has its own line, because each has its own connections. The
  * database's lock still keeps changes in order across servers.
  */
 
-/** How many changes to one bracket can wait. Any others are refused. */
+/** How many changes to one bracket can have a database connection. */
+export const MAX_RUNNING = 2;
+
+/** How many more changes to it can wait here. Any others are refused. */
 export const MAX_WAITING = 100;
 
-/** How long a change can wait before it is refused. */
+/** How long a change can wait here before it is refused. */
 export const MAX_WAIT_MS = 10_000;
 
+type Line = {
+  /** How many changes are running. */
+  running: number;
+  /** Lets each waiting change start, in order of arrival. */
+  waiting: (() => void)[];
+};
+
 /**
- * Has an entry for each bracket that is being changed: the functions that let
- * the waiting changes start, in order of arrival.
+ * Has an entry for each bracket that is being changed.
  *
  * On `globalThis`, because Next.js can load this file more than once in one
  * process, and the API routes and Server Actions must share one line.
  */
 const globalForLines = globalThis as unknown as {
-  bracketChangeLines?: Map<string, (() => void)[]>;
+  bracketChangeLines?: Map<string, Line>;
 };
 const lines = (globalForLines.bracketChangeLines ??= new Map());
 
 /**
- * Waits for this bracket's turn, then runs `run`. Throws without running it if
- * too many changes are waiting already, or if its turn takes too long to come.
+ * Waits for a turn to change this bracket, then runs `run`. Throws without
+ * running it if too many changes are waiting already, or if its turn takes too
+ * long to come.
  *
- * Ask for a database connection only inside `run`, and don't upload there. A
- * `run` that takes another turn for the same bracket would wait for itself.
+ * Another change to the bracket can run at the same time, so `run` still needs
+ * the database's lock. Ask for a connection only inside `run`, and don't upload
+ * or take another turn for the same bracket there.
  */
 export async function inBracketTurn<T>(
   bracketId: string,
@@ -47,11 +63,16 @@ export async function inBracketTurn<T>(
 }
 
 async function waitForTurn(bracketId: string): Promise<void> {
-  const waiting = lines.get(bracketId);
-  if (!waiting) {
-    lines.set(bracketId, []);
+  const line = lines.get(bracketId);
+  if (!line) {
+    lines.set(bracketId, { running: 1, waiting: [] });
     return;
   }
+  if (line.running < MAX_RUNNING) {
+    line.running++;
+    return;
+  }
+  const { waiting } = line;
   if (waiting.length >= MAX_WAITING) {
     throw new Error("Too many changes to this bracket are waiting.");
   }
@@ -69,10 +90,15 @@ async function waitForTurn(bracketId: string): Promise<void> {
 }
 
 function passTurn(bracketId: string): void {
-  const startNext = lines.get(bracketId)?.shift();
+  const line = lines.get(bracketId)!;
+  const startNext = line.waiting.shift();
   if (startNext) {
+    // It takes the place of the one that ended.
     startNext();
-  } else {
+    return;
+  }
+  line.running--;
+  if (line.running === 0) {
     lines.delete(bracketId);
   }
 }

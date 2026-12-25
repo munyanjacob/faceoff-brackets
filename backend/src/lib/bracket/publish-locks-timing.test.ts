@@ -16,8 +16,8 @@ type BracketRecord = {
 };
 
 let bracket: BracketRecord;
-/** Runs once, just after a request has read the bracket. */
-let afterCheck: (() => Promise<void>) | null;
+/** Runs once, just before a request outside a transaction saves. */
+let beforeSave: (() => Promise<void>) | null;
 const roundCreate = vi.fn();
 const revalidatePath = vi.fn();
 
@@ -38,6 +38,11 @@ vi.mock("@/lib/prisma", () => {
     bracket = { ...bracket, ...data };
     return { ...bracket };
   };
+  const runBeforeSave = async () => {
+    const run = beforeSave;
+    beforeSave = null;
+    await run?.();
+  };
   const bracketItem = {
     count: async () => 4,
     findMany: async () => ["1", "2", "3", "4"].map((id) => ({ id })),
@@ -52,16 +57,16 @@ vi.mock("@/lib/prisma", () => {
   return {
     prisma: {
       bracket: {
-        findFirst: async ({ where }: { where: Partial<BracketRecord> }) => {
-          const found = matches(where) ? { ...bracket } : null;
-          const run = afterCheck;
-          afterCheck = null;
-          await run?.();
-          return found;
+        findFirst: async ({ where }: { where: Partial<BracketRecord> }) =>
+          matches(where) ? { ...bracket } : null,
+        update: async (args: UpdateArgs) => {
+          await runBeforeSave();
+          return update(args);
         },
-        update,
-        updateManyAndReturn: async (args: UpdateArgs) =>
-          matches(args.where) ? [await update(args)] : [],
+        updateManyAndReturn: async (args: UpdateArgs) => {
+          await runBeforeSave();
+          return matches(args.where) ? [await update(args)] : [];
+        },
       },
       bracketItem,
       $transaction: async (run: (db: typeof tx) => Promise<unknown>) => run(tx),
@@ -198,7 +203,7 @@ describe.each([
         roundDurationOverrides: { "2": 45 },
       };
       published = null;
-      afterCheck = async () => {
+      beforeSave = async () => {
         const response = await publishRoute.POST(requestFor("POST"), params);
         expect(response.status).toBe(200);
         published = bracket;
