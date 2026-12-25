@@ -228,10 +228,18 @@ What the frontend's `authService` (§7.1) must still replicate, because it's gen
 
 | Case | Current behavior | Where it must move |
 |---|---|---|
-| Login failure (any reason) | Always the generic `Incorrect email or password.` — never Supabase's raw error, to avoid confirming an email is registered. | `authService.login()` catches any Supabase error and returns this fixed string. |
+| Login, rejected by Supabase (any reason) | Always the generic `Incorrect email or password.` — never Supabase's raw error, to avoid confirming an email is registered. | `authService.login()` returns this fixed string for any final rejection. |
+| Login or signup, not decided by Supabase (it can't be reached or has a server error; for login also "too many requests") | `Something went wrong. Please try again.` This doesn't reveal whether an email is registered either. | `authService.login()` and `authService.signup()`. |
 | Signup, email already registered+confirmed | Supabase's `signUp()` doesn't error for this — it returns a user with `identities: []`. Detected explicitly and turned into `This email is already registered. Try logging in instead.` | `authService.signup()` must inspect `data.user.identities.length === 0` itself. |
 | Signup, genuine new account | `Check your email to confirm your account before logging in.` | Same. If email confirmation is turned off, `signUp()` returns a session and there is no message. |
 | Signup, Supabase-side rejection (e.g. weak password) | Supabase's raw `error.message` is shown as-is (this is the one path that *isn't* genericized). | Same passthrough. |
+
+**Checking the sign-in before a signed-in page.** Before opening `/dashboard`, `/brackets/new` or `/brackets/{id}/edit`, the frontend asks Supabase whether the stored sign-in is valid (`authService.checkSignIn()`). There are two ways this can go wrong:
+
+- **Not signed in.** No sign-in is stored, or Supabase answers that it is no longer valid: `AuthSessionMissingError`, or an `AuthApiError` with a 4xx status other than 408 and 429. A rejected sign-in is removed from this browser, and the sign-in page opens.
+- **Couldn't check.** Any other error, for example because Supabase can't be reached or has a server error. The stored sign-in stays, and so does the address. The page shows `We couldn't check whether you're signed in. Please try again.` with a **Try again** button. If the browser is offline, it shows the usual offline message instead, and checks again by itself once the connection is back.
+
+`meansNotSignedIn()` in `frontend/src/lib/signInCheck.ts` tells the two apart. If the stored sign-in was due for renewal, Supabase's client retries for up to about 30 seconds, and then reuses a failed answer for up to a minute. **Try again** can show the message again during that time.
 
 **Return page after signing in.** A visitor who signs in or creates an account from a bracket's public pages goes back to the page they came from. **Sign in** in the site header and on the voting page put that page in the sign-in page's address, as `/auth?returnTo=/brackets/{id}/matchups/{matchupId}`. Without a return page, signing in leads to `/dashboard`.
 
@@ -286,7 +294,8 @@ One module per resource area. Every function's request/response shape is exactly
 ### 7.1 `authService` (wraps Supabase directly — see §6)
 ```ts
 signup(email: string, password: string, returnTo?: string): Promise<{ message: string | null }>  // returnTo: see §6; no message if already signed in
-login(email: string, password: string): Promise<{ session: Session }>  // throws ServiceError{code:"INVALID_CREDENTIALS"} on any failure
+login(email: string, password: string): Promise<{ session: Session }>  // throws ServiceError{code:"INVALID_CREDENTIALS"} if Supabase rejects it, or the generic {code:"UNEXPECTED"} if Supabase can't decide
+checkSignIn(): Promise<User | null>  // null: not signed in; throws ServiceError{code:"SIGN_IN_UNCHECKED", status:0} if it couldn't be checked (see §6)
 logout(): Promise<void>
 getSession(): Promise<Session | null>
 onAuthStateChange(cb: (session: Session | null) => void): Unsubscribe

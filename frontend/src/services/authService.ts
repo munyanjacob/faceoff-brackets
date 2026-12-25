@@ -1,8 +1,15 @@
-import type { Session } from "@supabase/supabase-js";
+import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { accountChangeListener } from "@/lib/accountChange";
 import { confirmationAddress } from "@/lib/returnPage";
-import { ServiceError } from "./serviceError";
+import {
+  hasSignupReason,
+  meansNotSignedIn,
+  meansWrongCredentials,
+  SIGN_IN_UNCHECKED,
+  SIGN_IN_UNCHECKED_MESSAGE,
+} from "@/lib/signInCheck";
+import { ServiceError, toServiceError } from "./serviceError";
 
 /**
  * Auth talks to the auth provider directly (specification §6) — the bracket
@@ -24,6 +31,7 @@ export const authService = {
       options: { emailRedirectTo: confirmationAddress(window.location.origin, returnTo) },
     });
     if (error) {
+      if (!hasSignupReason(error)) throw toServiceError(error);
       // The one path that isn't genericized — surface the provider's reason.
       throw new ServiceError("SIGNUP_REJECTED", error.message, 400);
     }
@@ -40,10 +48,29 @@ export const authService = {
 
   async login(email: string, password: string): Promise<{ session: Session }> {
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error && !meansWrongCredentials(error)) throw toServiceError(error);
     if (error || !data.session) {
       throw new ServiceError("INVALID_CREDENTIALS", "Incorrect email or password.", 401);
     }
     return { session: data.session };
+  },
+
+  /**
+   * Asks the auth provider who is signed in; null means nobody. Throws a
+   * `SIGN_IN_UNCHECKED` error if the provider can't be reached or doesn't say.
+   */
+  async checkSignIn(): Promise<User | null> {
+    const { data, error } = await supabase.auth
+      .getUser()
+      .catch((thrown: unknown) => ({ data: { user: null }, error: thrown }));
+    if (data.user) return data.user;
+    if (!meansNotSignedIn(error)) {
+      throw new ServiceError(SIGN_IN_UNCHECKED, SIGN_IN_UNCHECKED_MESSAGE, 0);
+    }
+    // The client can keep a rejected sign-in stored. The sign-in page waits for
+    // one to appear, so it has to be gone from this browser first.
+    if (await authService.getSession()) await supabase.auth.signOut({ scope: "local" });
+    return null;
   },
 
   async logout(): Promise<void> {

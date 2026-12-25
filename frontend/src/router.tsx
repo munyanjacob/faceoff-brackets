@@ -3,8 +3,9 @@ import { createRouter } from "@tanstack/react-router";
 import { shouldRetryRequest } from "./lib/loadProblem";
 import { routeTree } from "./routeTree.gen";
 
-/** The pages that anyone can open from a link in the app. */
+/** The pages that anyone can open from a link in the app, or be sent to. */
 const PUBLIC_PAGES = [
+  "/auth",
   "/discover",
   "/brackets/$bracketId/",
   "/brackets/$bracketId/tree",
@@ -29,6 +30,8 @@ export const getRouter = () => {
   const unsubscribe = router.subscribe("onRendered", () => {
     unsubscribe();
     for (const id of PUBLIC_PAGES) void router.loadRouteChunk(router.routesById[id]);
+    // Tells a creator who loses the connection that the sign-in can't be checked.
+    void router.loadRouteChunk(router.routesById["/_authenticated"], "errorComponent");
   });
 
   return router;
