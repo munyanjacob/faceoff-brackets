@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MutationObserver, QueryClient } from "@tanstack/react-query";
+import type { Bracket } from "@/services";
+import { queryKeys } from "../../../lib/queryKeys.ts";
 import {
   clearFinishedRequests,
   draftRequestKey,
   draftRequests,
   isDraftBusy,
+  refreshAfterFailure,
   shownTiming,
+  storePublished,
   type DraftRequest,
   type DraftRequestKind,
 } from "./draftRequests.ts";
@@ -93,4 +97,62 @@ test("the timing shown is what is being sent, then what was edited, then what is
   assert.equal(shown(request("error"), null), "sent");
   assert.equal(shown(request("error"), form("edited")), "edited");
   assert.equal(shown(request("success"), null), "stored");
+});
+
+function bracket(status: Bracket["status"]): Bracket {
+  return {
+    id: "a",
+    creatorId: "me",
+    title: "Snacks",
+    description: null,
+    visibility: "PUBLIC",
+    votingRequirement: "ANONYMOUS_ALLOWED",
+    defaultRoundDurationMinutes: 60,
+    roundDurationOverrides: {},
+    scheduledStartAt: null,
+    status,
+    createdAt: "2026-01-01T00:00:00Z",
+    publishedAt: null,
+  };
+}
+
+test("a published bracket stays published when an older load finishes late", async () => {
+  const client = new QueryClient();
+  const key = queryKeys.bracket("a");
+  client.setQueryData(key, { ...bracket("DRAFT"), viewerIsOwner: true });
+  client.setQueryData(queryKeys.matchups("a"), "loaded from the draft");
+
+  let finishLoad: (loaded: Bracket) => void = () => {};
+  const load = client
+    .fetchQuery({ queryKey: key, queryFn: () => new Promise<Bracket>((r) => (finishLoad = r)) })
+    .catch(() => {});
+  await storePublished(client, bracket("ACTIVE"));
+  finishLoad(bracket("DRAFT"));
+  await load;
+
+  assert.deepEqual(client.getQueryData(key), { ...bracket("ACTIVE"), viewerIsOwner: true });
+  assert.equal(client.getQueryData(queryKeys.matchups("a")), undefined);
+  client.clear();
+});
+
+test("a failure reloads the bracket unless only the values were refused", async () => {
+  const client = new QueryClient();
+  const key = queryKeys.bracket("a");
+  let loads = 0;
+  let status: Bracket["status"] = "DRAFT";
+  await client.fetchQuery({
+    queryKey: key,
+    queryFn: () => {
+      loads += 1;
+      return Promise.resolve(bracket(status));
+    },
+  });
+  status = "ACTIVE"; // Published in another tab.
+
+  await refreshAfterFailure(client, "a", { status: 400 });
+  assert.equal(loads, 1);
+  await refreshAfterFailure(client, "a", { status: 409 });
+  assert.equal(loads, 2);
+  assert.equal(client.getQueryData<Bracket>(key)?.status, "ACTIVE");
+  client.clear();
 });

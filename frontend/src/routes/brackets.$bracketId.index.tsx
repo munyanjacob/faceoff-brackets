@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { StatusPill } from "@/components/status-pill";
@@ -49,9 +49,14 @@ function MatchupCard({ bracketId, matchup }: { bracketId: string; matchup: Match
   );
 }
 
+function isBracketPage(pathname: string, bracketId: string): boolean {
+  return pathname.replace(/\/$/, "") === `/brackets/${bracketId}`;
+}
+
 function BracketPage() {
   const { bracketId } = Route.useParams();
   const navigate = useNavigate();
+  const router = useRouter();
 
   const { data: bracket } = useQuery({
     queryKey: queryKeys.bracket(bracketId),
@@ -69,15 +74,23 @@ function BracketPage() {
     data?.kind === "matchups" && data.matchups.length === 1 ? data.matchups[0] : null;
   const soleMatchupId = soleMatchup ? soleMatchup.id : null;
 
+  // This page stays up while another one loads. Opening the matchup then would
+  // undo a press of Back, such as to the edit page right after publishing. The
+  // visitor can also return before the other page is up, so this is watched.
+  const isStaying = useLocation({
+    select: (location) => isBracketPage(location.pathname, bracketId),
+  });
+
   useEffect(() => {
-    if (soleMatchupId) {
+    // The router is asked again, as it may have moved on since this render.
+    if (soleMatchupId && isStaying && isBracketPage(router.latestLocation.pathname, bracketId)) {
       navigate({
         to: "/brackets/$bracketId/matchups/$matchupId",
         params: { bracketId, matchupId: soleMatchupId },
         replace: true,
       });
     }
-  }, [soleMatchupId, bracketId, navigate]);
+  }, [soleMatchupId, isStaying, bracketId, navigate, router]);
 
   return (
     <div className="mx-auto max-w-4xl px-4 pb-24 pt-10">

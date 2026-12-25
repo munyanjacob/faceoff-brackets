@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
-import { bracketService, ServiceError, type BracketDetail } from "@/services";
+import { bracketService, ServiceError, toServiceError, type BracketDetail } from "@/services";
 import { queryKeys } from "@/lib/queryKeys";
 import {
   clearFinishedRequests,
   draftRequestKey,
   draftRequests,
   isDraftBusy,
+  refreshAfterFailure,
   shownTiming,
 } from "./draftRequests";
 import { timingFormFrom, timingRequests, type TimingForm } from "./timing";
@@ -61,6 +62,7 @@ export function useTiming(bracket: BracketDetail) {
   const save = useMutation({
     mutationKey: draftRequestKey(bracketId, "save"),
     mutationFn: saveTiming,
+    onError: (error) => refreshAfterFailure(queryClient, bracketId, toServiceError(error)),
     // By default a mutation started offline waits for a connection instead of failing.
     networkMode: "always",
   });

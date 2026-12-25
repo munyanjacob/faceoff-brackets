@@ -47,8 +47,12 @@ export function TimingPanel({ bracketId, timing }: { bracketId: string; timing: 
 
         {rounds > 0 && (
           <div className="space-y-2">
-            <Label>Per-round overrides</Label>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <Label id="round-lengths-label">Per-round overrides</Label>
+            <div
+              role="group"
+              aria-labelledby="round-lengths-label"
+              className="grid gap-3 sm:grid-cols-2"
+            >
               {Array.from({ length: rounds }, (_, i) => i + 1).map((roundNumber) => (
                 <div key={roundNumber} className="flex items-center gap-3">
                   <span className="w-28 text-sm text-muted-foreground">
@@ -59,6 +63,7 @@ export function TimingPanel({ bracketId, timing }: { bracketId: string; timing: 
                     min={1}
                     placeholder={defaultMinutes}
                     data-round={roundNumber}
+                    aria-label={`${roundLabel(roundNumber, rounds)} length (minutes)`}
                     value={overrides[String(roundNumber)] ?? ""}
                     onChange={(e) =>
                       change({ overrides: { ...overrides, [roundNumber]: e.target.value } })
@@ -71,12 +76,13 @@ export function TimingPanel({ bracketId, timing }: { bracketId: string; timing: 
         )}
 
         <div className="space-y-3">
-          <Label>Start</Label>
-          <div className="flex flex-wrap gap-2">
+          <Label id="start-label">Start</Label>
+          <div role="group" aria-labelledby="start-label" className="flex flex-wrap gap-2">
             <Button
               type="button"
               variant={startMode === "immediate" ? "default" : "outline"}
               size="sm"
+              aria-pressed={startMode === "immediate"}
               onClick={() => change({ startMode: "immediate" })}
             >
               As soon as I publish
@@ -85,6 +91,7 @@ export function TimingPanel({ bracketId, timing }: { bracketId: string; timing: 
               type="button"
               variant={startMode === "scheduled" ? "default" : "outline"}
               size="sm"
+              aria-pressed={startMode === "scheduled"}
               onClick={() => change({ startMode: "scheduled" })}
             >
               At a set time
@@ -93,6 +100,7 @@ export function TimingPanel({ bracketId, timing }: { bracketId: string; timing: 
           {startMode === "scheduled" && (
             <Input
               type="datetime-local"
+              aria-label="Start date and time"
               value={startAt}
               onChange={(e) => change({ startAt: e.target.value })}
               className="max-w-64"

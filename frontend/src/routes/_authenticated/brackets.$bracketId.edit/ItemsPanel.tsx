@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,7 @@ import { AddContenders } from "./AddContenders";
 import { ALLOWED_IMAGE_MIME_TYPES, imageProblem } from "./contenderInput";
 import type { ContenderQueue, QueueEntry } from "./contenderQueue";
 import { ImagePicker } from "./ImagePicker";
+import { focusIfLost, useReturnFocus, type ReturnFocus } from "./useReturnFocus";
 
 /** Wraps a request so the page knows a contender is being saved. */
 export type TrackSave = <T>(request: Promise<T>) => Promise<T>;
@@ -20,23 +21,32 @@ function EditItemForm({
   onCancel,
 }: {
   item: BracketItem;
-  onSubmit: (input: UpsertItemInput) => Promise<void>;
-  onCancel: () => void;
+  onSubmit: (input: UpsertItemInput, form: HTMLElement) => Promise<void>;
+  onCancel: (button: HTMLElement) => void;
 }) {
   const [title, setTitle] = useState(item.title);
   const [description, setDescription] = useState(item.description ?? "");
   const [image, setImage] = useState<File | undefined>(undefined);
   const { busy, error, run } = useAsyncAction();
+  const saveRef = useRef<HTMLButtonElement>(null);
+
+  // Save was disabled while the request ran, which drops focus.
+  useEffect(() => {
+    if (error) focusIfLost(saveRef.current);
+  }, [error]);
 
   return (
     <form
       className="space-y-3"
       onSubmit={(event) => {
         event.preventDefault();
-        void run(() => onSubmit({ title, description: description || undefined, image }));
+        const form = event.currentTarget;
+        void run(() => onSubmit({ title, description: description || undefined, image }, form));
       }}
     >
+      {/* Takes over focus from the Edit button, which this form replaces. */}
       <Input
+        autoFocus
         aria-label="Name"
         placeholder="Contender name"
         value={title}
@@ -61,10 +71,15 @@ function EditItemForm({
         </p>
       )}
       <div className="flex gap-2">
-        <Button type="submit" size="sm" disabled={busy}>
+        <Button ref={saveRef} type="submit" size="sm" disabled={busy}>
           {busy ? "Saving…" : "Save"}
         </Button>
-        <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          onClick={(event) => onCancel(event.currentTarget)}
+        >
           Cancel
         </Button>
       </div>
@@ -82,13 +97,19 @@ function ItemRow({
   item: BracketItem;
   locked: boolean;
   onEdit: () => void;
-  onRemove: () => Promise<void>;
+  onRemove: (button: HTMLElement) => Promise<void>;
   onReplaceImage: (image: File) => Promise<void>;
 }) {
   const remove = useAsyncAction();
   const image = useAsyncAction();
   const busy = remove.busy || image.busy;
   const error = image.error ?? remove.error;
+  const removeRef = useRef<HTMLButtonElement>(null);
+
+  // Remove was disabled while the request ran, which drops focus.
+  useEffect(() => {
+    if (remove.error) focusIfLost(removeRef.current);
+  }, [remove.error]);
 
   function pickImage(file: File) {
     remove.setError(null);
@@ -98,7 +119,7 @@ function ItemRow({
   }
 
   return (
-    <li className="arena-panel p-4">
+    <li data-item-id={item.id} className="arena-panel p-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {item.imageUrl && (
           <img src={item.imageUrl} alt={item.title} className="h-14 w-14 rounded object-cover" />
@@ -125,19 +146,23 @@ function ItemRow({
               size="sm"
               variant="ghost"
               disabled={busy}
+              data-action="edit"
               aria-label={`Edit ${item.title}`}
               onClick={onEdit}
             >
               Edit
             </Button>
             <Button
+              ref={removeRef}
               size="sm"
               variant="ghost"
               disabled={busy}
+              data-action="remove"
               aria-label={`Remove ${item.title}`}
-              onClick={() => {
+              onClick={(event) => {
+                const button = event.currentTarget;
                 image.setError(null);
-                void remove.run(onRemove);
+                void remove.run(() => onRemove(button));
               }}
             >
               Remove
@@ -158,10 +183,12 @@ function FailedContenders({
   failed,
   queue,
   locked,
+  returnFocus,
 }: {
   failed: QueueEntry[];
   queue: ContenderQueue<BracketItem>;
   locked: boolean;
+  returnFocus: ReturnFocus;
 }) {
   return (
     <div className="mt-4 rounded-lg border border-destructive p-4">
@@ -172,11 +199,25 @@ function FailedContenders({
         {failed.length > 1 && (
           <div className="flex gap-1">
             {!locked && (
-              <Button size="sm" variant="ghost" onClick={() => queue.retry()}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={(event) => {
+                  returnFocus.toNameField(event.currentTarget);
+                  queue.retry();
+                }}
+              >
                 Retry all
               </Button>
             )}
-            <Button size="sm" variant="ghost" onClick={() => queue.dismiss()}>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={(event) => {
+                returnFocus.toNameField(event.currentTarget);
+                queue.dismiss();
+              }}
+            >
               Dismiss all
             </Button>
           </div>
@@ -194,8 +235,12 @@ function FailedContenders({
                 <Button
                   size="sm"
                   variant="outline"
+                  data-action="retry"
                   aria-label={`Retry ${contender.title}`}
-                  onClick={() => queue.retry(id)}
+                  onClick={(event) => {
+                    returnFocus.toNextFailed(event.currentTarget);
+                    queue.retry(id);
+                  }}
                 >
                   Retry
                 </Button>
@@ -203,8 +248,12 @@ function FailedContenders({
               <Button
                 size="sm"
                 variant="ghost"
+                data-action="dismiss"
                 aria-label={`Dismiss ${contender.title}`}
-                onClick={() => queue.dismiss(id)}
+                onClick={(event) => {
+                  returnFocus.toNextFailed(event.currentTarget);
+                  queue.dismiss(id);
+                }}
               >
                 Dismiss
               </Button>
@@ -235,6 +284,8 @@ export function ItemsPanel({
 }) {
   const queryClient = useQueryClient();
   const [editingId, setEditingId] = useState<string | null>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const returnFocus = useReturnFocus(panelRef);
 
   const { data: items } = useQuery({
     queryKey: queryKeys.items(bracketId),
@@ -260,8 +311,24 @@ export function ItemsPanel({
     await refresh();
   }
 
+  async function remove(itemId: string, button: HTMLElement) {
+    await trackSave(bracketService.removeItem(bracketId, itemId));
+    returnFocus.toNextContender(button);
+    // Straight away, so that focus doesn't wait for the refetch.
+    queryClient.setQueryData<BracketItem[]>(queryKeys.items(bracketId), (current) =>
+      current?.filter((item) => item.id !== itemId),
+    );
+    await refresh();
+  }
+
+  function closeEditor(itemId: string, leaving: HTMLElement) {
+    returnFocus.toEditButton(leaving, itemId);
+    // Another contender may have been opened while this one was saving.
+    setEditingId((current) => (current === itemId ? null : current));
+  }
+
   return (
-    <section className="arena-panel p-6">
+    <section ref={panelRef} className="arena-panel p-6">
       {/* Publishing locks the field, so nothing here may change meanwhile. */}
       <fieldset disabled={publishing} className="min-w-0">
         <h2 className="text-stencil text-xl">Contenders</h2>
@@ -282,18 +349,25 @@ export function ItemsPanel({
             `Saving ${saving.length} contender${saving.length === 1 ? "" : "s"}…`}
         </p>
 
-        {failed.length > 0 && <FailedContenders failed={failed} queue={queue} locked={locked} />}
+        {failed.length > 0 && (
+          <FailedContenders
+            failed={failed}
+            queue={queue}
+            locked={locked}
+            returnFocus={returnFocus}
+          />
+        )}
 
-        <ul className="mt-5 space-y-3">
+        <ul data-contender-list tabIndex={-1} aria-label="Contenders" className="mt-5 space-y-3">
           {items?.map((item) =>
             editingId === item.id && !locked ? (
               <li key={item.id} className="arena-panel p-4">
                 <EditItemForm
                   item={item}
-                  onCancel={() => setEditingId(null)}
-                  onSubmit={async (input) => {
+                  onCancel={(button) => closeEditor(item.id, button)}
+                  onSubmit={async (input, form) => {
                     await update(item.id, input);
-                    setEditingId(null);
+                    closeEditor(item.id, form);
                   }}
                 />
               </li>
@@ -303,10 +377,7 @@ export function ItemsPanel({
                 item={item}
                 locked={locked}
                 onEdit={() => setEditingId(item.id)}
-                onRemove={async () => {
-                  await trackSave(bracketService.removeItem(bracketId, item.id));
-                  await refresh();
-                }}
+                onRemove={(button) => remove(item.id, button)}
                 onReplaceImage={(image) =>
                   update(item.id, {
                     title: item.title,

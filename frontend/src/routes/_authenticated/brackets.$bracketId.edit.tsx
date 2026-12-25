@@ -1,13 +1,18 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, Link, useBlocker, useNavigate, useRouter } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { StatusPill } from "@/components/status-pill";
 import { bracketService, toServiceError, type BracketDetail } from "@/services";
+import { addLeaveGuard } from "@/lib/leaveGuard";
 import { pageMeta } from "@/lib/pageMeta";
 import { queryKeys } from "@/lib/queryKeys";
 import { publishBlockReason } from "./brackets.$bracketId.edit/contenderInput";
-import { draftRequestKey } from "./brackets.$bracketId.edit/draftRequests";
+import {
+  draftRequestKey,
+  refreshAfterFailure,
+  storePublished,
+} from "./brackets.$bracketId.edit/draftRequests";
 import { ItemsPanel, type TrackSave } from "./brackets.$bracketId.edit/ItemsPanel";
 import { StructurePreview } from "./brackets.$bracketId.edit/StructurePreview";
 import { TimingPanel } from "./brackets.$bracketId.edit/TimingPanel";
@@ -74,14 +79,22 @@ function BracketEditor({ bracket }: { bracket: BracketDetail }) {
   const blockReason = publishBlockReason({ saving, failed, hasUnsavedName });
 
   const hasUnsavedContenders = () => queue.getSnapshot().length > 0 || changesSaving > 0;
+  const confirmLoss = (question: string) =>
+    !hasUnsavedContenders() ||
+    window.confirm(`Some contenders are still saving or failed to save. ${question}`);
   useBlocker({
-    shouldBlockFn: () =>
-      hasUnsavedContenders() &&
-      !window.confirm(
-        "Some contenders are still saving or failed to save. If you leave now, they may be lost. Leave anyway?",
-      ),
+    shouldBlockFn: () => !confirmLoss("If you leave now, they may be lost. Leave anyway?"),
     enableBeforeUnload: hasUnsavedContenders,
   });
+  // Added again after every render, so that it sees the current state.
+  useEffect(() =>
+    addLeaveGuard(() => {
+      if (!confirmLoss("If you sign out now, they may be lost. Sign out anyway?")) return false;
+      // Signing out takes a moment, and this page stays open until it is done.
+      queue.stop();
+      return true;
+    }),
+  );
 
   const publish = useMutation({
     mutationKey: draftRequestKey(bracketId, "publish"),
@@ -93,9 +106,9 @@ function BracketEditor({ bracket }: { bracket: BracketDetail }) {
     },
     // Offline, fail with a message instead of publishing once reconnected.
     networkMode: "always",
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.myBrackets() });
-      await queryClient.invalidateQueries({ queryKey: queryKeys.discover() });
+    onError: (error) => refreshAfterFailure(queryClient, bracketId, toServiceError(error)),
+    onSuccess: async (published) => {
+      await storePublished(queryClient, published);
       // This also runs after leaving the page, which must not move the creator again.
       if (router.latestLocation.pathname === `/brackets/${bracketId}/edit`) {
         navigate({ to: "/brackets/$bracketId", params: { bracketId } });
