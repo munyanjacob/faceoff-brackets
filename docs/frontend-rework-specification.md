@@ -230,8 +230,23 @@ What the frontend's `authService` (§7.1) must still replicate, because it's gen
 |---|---|---|
 | Login failure (any reason) | Always the generic `Incorrect email or password.` — never Supabase's raw error, to avoid confirming an email is registered. | `authService.login()` catches any Supabase error and returns this fixed string. |
 | Signup, email already registered+confirmed | Supabase's `signUp()` doesn't error for this — it returns a user with `identities: []`. Detected explicitly and turned into `This email is already registered. Try logging in instead.` | `authService.signup()` must inspect `data.user.identities.length === 0` itself. |
-| Signup, genuine new account | `Check your email to confirm your account before logging in.` | Same. |
+| Signup, genuine new account | `Check your email to confirm your account before logging in.` | Same. If email confirmation is turned off, `signUp()` returns a session and there is no message. |
 | Signup, Supabase-side rejection (e.g. weak password) | Supabase's raw `error.message` is shown as-is (this is the one path that *isn't* genericized). | Same passthrough. |
+
+**Return page after signing in.** A visitor who signs in or creates an account from a bracket's public pages goes back to the page they came from. **Sign in** in the site header and on the voting page put that page in the sign-in page's address, as `/auth?returnTo=/brackets/{id}/matchups/{matchupId}`. Without a return page, signing in leads to `/dashboard`.
+
+Anyone can send out a sign-in link with a different return page, so only these four are accepted, as a path without a domain:
+
+- `/brackets/{id}`
+- `/brackets/{id}/tree`
+- `/brackets/{id}/matchups/{matchupId}`
+- `/brackets/{id}/matchups/{matchupId}/result`
+
+`returnPage()` in `frontend/src/lib/returnPage.ts` matches the whole value against these. IDs contain only letters, digits and hyphens, and `/brackets/new` is not a bracket. Anything else, including one of these paths with a query string or `#` added, is ignored without an error.
+
+- Before opening the return page, the sign-in page drops the cached data, which was loaded while signed out. It also replaces itself in the browser history, so that Back doesn't lead to the form.
+- The link in the confirmation email opens the return page itself, after the same check, or `/dashboard` without one. If the link has expired, the page still opens and the visitor can sign in from there.
+- If email confirmation is turned off in Supabase, creating an account signs the visitor in and opens the return page.
 
 **Authenticated calls to the backend** (creator-only endpoints) send `Authorization: Bearer <supabase access token>`. The backend verifies it against Supabase (e.g. `supabase.auth.getUser(token)` using the anon key, or JWT-secret verification) to recover the caller's user id — it does not need the service-role key for this.
 
@@ -270,7 +285,7 @@ One module per resource area. Every function's request/response shape is exactly
 
 ### 7.1 `authService` (wraps Supabase directly — see §6)
 ```ts
-signup(email: string, password: string): Promise<{ message: string }>
+signup(email: string, password: string, returnTo?: string): Promise<{ message: string | null }>  // returnTo: see §6; no message if already signed in
 login(email: string, password: string): Promise<{ session: Session }>  // throws ServiceError{code:"INVALID_CREDENTIALS"} on any failure
 logout(): Promise<void>
 getSession(): Promise<Session | null>
