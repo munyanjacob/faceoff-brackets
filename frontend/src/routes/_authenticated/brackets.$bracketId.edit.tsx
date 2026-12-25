@@ -11,6 +11,7 @@ import { ItemsPanel, type TrackSave } from "./brackets.$bracketId.edit/ItemsPane
 import { StructurePreview } from "./brackets.$bracketId.edit/StructurePreview";
 import { TimingPanel } from "./brackets.$bracketId.edit/TimingPanel";
 import { useContenderQueue } from "./brackets.$bracketId.edit/useContenderQueue";
+import { useTiming } from "./brackets.$bracketId.edit/useTiming";
 
 export const Route = createFileRoute("/_authenticated/brackets/$bracketId/edit")({
   head: () => ({
@@ -53,6 +54,7 @@ function BracketEditor({ bracket }: { bracket: BracketDetail }) {
   const [publishError, setPublishError] = useState<string | null>(null);
   const [hasUnsavedName, setHasUnsavedName] = useState(false);
   const { queue, entries } = useContenderQueue(bracketId);
+  const timing = useTiming(bracket);
 
   // Edits, image changes and removals under way, on top of the queue's new contenders.
   const [changesSaving, setChangesSaving] = useState(0);
@@ -80,7 +82,14 @@ function BracketEditor({ bracket }: { bracket: BracketDetail }) {
   });
 
   const publish = useMutation({
-    mutationFn: () => bracketService.publish(bracketId),
+    // Publishing can't be undone, so it uses the timing on screen, saved or not.
+    // An unchanged start is sent too: only saving checks that it is still ahead.
+    mutationFn: async () => {
+      await timing.saveTiming();
+      return bracketService.publish(bracketId);
+    },
+    // Offline, fail with a message instead of publishing once reconnected.
+    networkMode: "always",
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.myBrackets() });
       await queryClient.invalidateQueries({ queryKey: queryKeys.discover() });
@@ -122,7 +131,17 @@ function BracketEditor({ bracket }: { bracket: BracketDetail }) {
         onHasUnsavedNameChange={setHasUnsavedName}
       />
       <StructurePreview bracketId={bracketId} />
-      {!locked && <TimingPanel bracket={bracket} />}
+      {!locked && (
+        <TimingPanel
+          bracketId={bracketId}
+          timing={timing}
+          publishing={publish.isPending}
+          onSave={() => {
+            setPublishError(null);
+            timing.save.mutate();
+          }}
+        />
+      )}
 
       {!locked && (
         <section className="arena-panel p-6">
@@ -138,10 +157,11 @@ function BracketEditor({ bracket }: { bracket: BracketDetail }) {
           {publishError && <p className="mt-3 text-sm text-destructive">{publishError}</p>}
           <Button
             className="arena-glow mt-4"
-            disabled={publish.isPending || blockReason !== null}
+            disabled={publish.isPending || timing.save.isPending || blockReason !== null}
             aria-describedby={blockReason ? "publish-block-reason" : undefined}
             onClick={() => {
               setPublishError(null);
+              timing.save.reset();
               publish.mutate();
             }}
           >
