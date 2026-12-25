@@ -130,6 +130,53 @@ test("dismiss removes one failed contender and ignores one that is not failed", 
   assert.deepEqual(state(), ["B:failed", "C:saving"]);
 });
 
+test("clearing saved contenders drops only failed ones whose id is saved", async () => {
+  const { queue, requests, counts, state } = setup();
+  queue.add(named("Twin", "Twin", "B", "C", "D"));
+  for (const index of [0, 1, 2]) await requests[index]?.finish(new Error("no"));
+  const [saved, unsaved, b, c, d] = queue.getSnapshot().map((entry) => entry.id);
+
+  // C is being sent and D is waiting: their own replies settle them.
+  queue.clearSaved(new Set([saved, b, c, d, "another contender"] as string[]));
+  assert.deepEqual(state(), ["Twin:failed", "C:saving", "D:waiting"]);
+  assert.equal(queue.getSnapshot()[0]?.id, unsaved);
+  assert.equal(queue.getSnapshot()[0]?.reason, "no");
+
+  await requests[3]?.finish();
+  await requests[4]?.finish();
+  assert.equal(counts.settled, 1);
+  queue.retry();
+  assert.equal(requests.length, 6);
+  assert.equal(requests[5]?.id, unsaved);
+});
+
+test("clearing saved contenders changes nothing when none match", async () => {
+  const { queue, requests, state } = setup();
+  queue.add(named("A"));
+  await requests[0]?.finish(new Error("no"));
+  let calls = 0;
+  queue.subscribe(() => calls++);
+  queue.clearSaved(new Set());
+  assert.deepEqual(state(), ["A:failed"]);
+  assert.equal(calls, 0);
+});
+
+test("dismissing refreshes the list, once the queue is idle", async () => {
+  const { queue, requests, counts } = setup();
+  queue.add(named("A", "B", "C"));
+  const [a, b] = queue.getSnapshot();
+  await requests[0]?.finish(new Error("no"));
+  await requests[1]?.finish(new Error("no"));
+  queue.dismiss(a?.id);
+  assert.equal(counts.settled, 0);
+  await requests[2]?.finish();
+  assert.equal(counts.settled, 1);
+  queue.dismiss(b?.id);
+  assert.equal(counts.settled, 2);
+  queue.dismiss();
+  assert.equal(counts.settled, 2);
+});
+
 test("stop lets the current request finish and sends no more until started again", async () => {
   const { queue, requests, saved, counts, state } = setup();
   queue.add(named("A", "B"));

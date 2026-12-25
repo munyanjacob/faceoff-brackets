@@ -21,7 +21,7 @@ const isUsable = (element: HTMLElement) => element.isConnected && !element.match
  * removes it. Focus the user has put elsewhere meanwhile is left alone.
  *
  * Must be used in the component whose render removes the button. Buttons are
- * found by `data-action`, rows by `data-item-id`.
+ * found by `data-action`, rows by `data-item-id` or `data-failed-id`.
  */
 export function useReturnFocus(panelRef: RefObject<HTMLElement | null>) {
   const pending = useRef<{ leaving: HTMLElement; target: Target } | null>(null);
@@ -60,6 +60,21 @@ export function useReturnFocus(panelRef: RefObject<HTMLElement | null>) {
     toNextFailed(button: HTMLElement) {
       const next = nearest(button);
       moveFrom(button, () => next() ?? nameField());
+    },
+    /**
+     * Before failed contenders disappear without a button being pressed. Focus
+     * moves only if it is on a button that goes with them.
+     */
+    beforeClearing(clearedIds: ReadonlySet<string>, remaining: number) {
+      const focused = document.activeElement;
+      if (!(focused instanceof HTMLElement) || !panelRef.current?.contains(focused)) return;
+      const failedId = focused.closest<HTMLElement>("[data-failed-id]")?.dataset["failedId"];
+      if (failedId !== undefined) {
+        if (clearedIds.has(failedId)) this.toNextFailed(focused);
+      } else if (remaining < 2 && focused.closest("[data-failed-all]")) {
+        // "Retry all" and "Dismiss all" are only there for two or more.
+        this.toNameField(focused);
+      }
     },
     /** After removing a contender. */
     toNextContender(button: HTMLElement) {
