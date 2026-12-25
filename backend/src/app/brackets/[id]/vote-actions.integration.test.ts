@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { AuthSessionMissingError } from "@supabase/supabase-js";
 import { signAnonymousVoterId, verifyAnonymousVoterId } from "./voter-identity";
 
 // Exercises issue #22's `castVote` Server Action end-to-end against the
@@ -29,7 +30,7 @@ vi.mock("@/lib/supabase/server", () => ({
     auth: {
       getUser: vi.fn(async () => ({
         data: { user: currentUserId ? { id: currentUserId } : null },
-        error: null,
+        error: currentUserId ? null : new AuthSessionMissingError(),
       })),
     },
   })),

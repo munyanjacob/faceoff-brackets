@@ -1,4 +1,11 @@
+import {
+  isAuthApiError,
+  isAuthSessionMissingError,
+  type AuthError,
+  type UserResponse,
+} from "@supabase/supabase-js";
 import { createSupabaseAnonClient } from "@/lib/supabase/env";
+import { isRejectionStatus } from "@/lib/supabase/session-client";
 
 // Bearer-token auth verification for the new REST API surface (issue #50,
 // docs/openapi.yaml, docs/frontend-rework-specification.md §6).
@@ -33,12 +40,65 @@ function extractBearerToken(request: Request): string | null {
 }
 
 /**
+ * Thrown when Supabase couldn't say whether a sign-in is valid (issue #125).
+ * It must never be treated as "signed out".
+ *
+ * It is written to the server log, so it carries only the kind of failure:
+ * never the original error or its message, which could contain the token.
+ */
+export class SignInCheckError extends Error {
+  constructor(failure: unknown) {
+    const { name, status, code } = (failure ?? {}) as Partial<AuthError>;
+    const details = [
+      name ?? "no user in the answer",
+      status !== undefined && `status ${status}`,
+      code,
+    ].filter(Boolean);
+    super(`Couldn't check the sign-in with Supabase (${details.join(", ")})`);
+    this.name = "SignInCheckError";
+  }
+}
+
+/** Whether Supabase answered that nobody is signed in, or rejected the sign-in. */
+function meansSignedOut(error: AuthError): boolean {
+  if (isAuthSessionMissingError(error)) return true;
+  return isAuthApiError(error) && isRejectionStatus(error.status);
+}
+
+/**
+ * Runs a Supabase `getUser` call and returns the user's id, or `null` if
+ * they are signed out. Throws `SignInCheckError` if Supabase can't be
+ * reached, has an error, or gives an answer that can't be read.
+ */
+export async function checkSignIn(
+  getUser: () => Promise<UserResponse>
+): Promise<string | null> {
+  let result: UserResponse;
+  try {
+    result = await getUser();
+  } catch (error) {
+    throw new SignInCheckError(error);
+  }
+
+  if (result.error) {
+    if (meansSignedOut(result.error)) return null;
+    throw new SignInCheckError(result.error);
+  }
+  // supabase-js passes on any JSON it gets with a 200, so the id can be missing.
+  const userId = result.data.user?.id;
+  if (!userId) throw new SignInCheckError(null);
+  return userId;
+}
+
+/**
  * Resolves the authenticated caller's Supabase user id from `request`'s
  * `Authorization` header.
  *
- * Returns `null` - never throws - when the header is missing, doesn't use
- * the `Bearer` scheme, or the token doesn't verify (expired, revoked,
- * malformed, issued by a different Supabase project, etc.). Callers that
+ * Returns `null` when the header is missing, doesn't use the `Bearer`
+ * scheme, or Supabase rejects the token (expired, revoked, malformed,
+ * issued by a different Supabase project, etc.). Throws `SignInCheckError`
+ * when Supabase couldn't check the token; `withErrorHandling` turns that
+ * into the documented `500 UNEXPECTED`. Callers that
  * require a signed-in caller should treat `null` as "respond 401" -
  * `unauthorizedResponse()` below returns the exact body/status to use.
  */
@@ -49,10 +109,7 @@ export async function getAuthenticatedUserId(
   if (!token) return null;
 
   const supabase = createSupabaseAnonClient();
-  const { data, error } = await supabase.auth.getUser(token);
-
-  if (error || !data.user) return null;
-  return data.user.id;
+  return checkSignIn(() => supabase.auth.getUser(token));
 }
 
 /**

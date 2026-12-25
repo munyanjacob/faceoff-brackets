@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Mocks `@supabase/supabase-js` itself (rather than `@/lib/supabase/server`
-// as e.g. `src/app/dashboard/actions.test.ts` does) because `./auth.ts`
-// deliberately builds its own client from that package directly - the same
+// Mocks `createClient` in `@supabase/supabase-js` itself (rather than
+// `@/lib/supabase/server` as e.g. `src/app/dashboard/actions.test.ts`
+// does) because `./auth.ts` deliberately builds its own client from that package directly - the same
 // way `src/app/dashboard/brackets/[id]/edit/image-upload.ts` does for
 // Storage - instead of reusing the cookie-bound `@/lib/supabase/server`
 // client. This keeps the suite fast and network-free while still
@@ -11,11 +11,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const getUser = vi.fn();
 const createClient = vi.fn(() => ({ auth: { getUser } }));
 
-vi.mock("@supabase/supabase-js", () => ({ createClient }));
+vi.mock("@supabase/supabase-js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@supabase/supabase-js")>()),
+  createClient,
+}));
 
-const { getAuthenticatedUserId, unauthorizedResponse } = await import(
-  "./auth"
-);
+const { AuthApiError } = await import("@supabase/supabase-js");
+const { getAuthenticatedUserId, SignInCheckError, unauthorizedResponse } =
+  await import("./auth");
 
 function requestWithAuth(authorization?: string) {
   const headers = new Headers();
@@ -55,7 +58,8 @@ describe("getAuthenticatedUserId", () => {
 
     expect(createClient).toHaveBeenCalledWith(
       process.env.NEXT_PUBLIC_SUPABASE_URL,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+      { auth: { autoRefreshToken: false, persistSession: false } }
     );
   });
 
@@ -85,7 +89,7 @@ describe("getAuthenticatedUserId", () => {
   it("returns null (not a throw) when Supabase rejects the token", async () => {
     getUser.mockResolvedValue({
       data: { user: null },
-      error: { message: "invalid JWT" },
+      error: new AuthApiError("invalid JWT", 403, "bad_jwt"),
     });
 
     const userId = await getAuthenticatedUserId(
@@ -95,14 +99,12 @@ describe("getAuthenticatedUserId", () => {
     expect(userId).toBeNull();
   });
 
-  it("returns null when Supabase reports no error but also no user", async () => {
+  it("throws when Supabase reports no error but also no user", async () => {
     getUser.mockResolvedValue({ data: { user: null }, error: null });
 
-    const userId = await getAuthenticatedUserId(
-      requestWithAuth("Bearer whatever-token")
-    );
-
-    expect(userId).toBeNull();
+    await expect(
+      getAuthenticatedUserId(requestWithAuth("Bearer whatever-token"))
+    ).rejects.toThrow(SignInCheckError);
   });
 });
 
