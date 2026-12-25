@@ -29,7 +29,7 @@ function Row({ bracket }: { bracket: BracketWithRounds }) {
   const editable = bracket.status === "DRAFT" || bracket.status === "SCHEDULED";
   const content = (
     <div className="arena-panel flex items-center justify-between gap-4 p-5 transition-transform hover:-translate-y-0.5">
-      <div>
+      <div className="wrap-anywhere">
         <h3 className="text-lg">{bracket.title}</h3>
         <p className="mt-1 text-sm text-muted-foreground">
           {bracket.visibility === "PUBLIC" ? "Public" : "Private"} ·{" "}

@@ -173,7 +173,7 @@ function BracketEditor({
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-4 pb-24 pt-10">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
+        <div className="wrap-anywhere">
           <p className="label-kicker">Creator desk</p>
           <h1 className="text-stencil mt-3 text-4xl">{bracket.title}</h1>
           {bracket.description && (
