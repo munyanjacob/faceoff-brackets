@@ -1,4 +1,9 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
+import {
+  AuthApiError,
+  AuthRetryableFetchError,
+  AuthSessionMissingError,
+} from "@supabase/supabase-js";
 import { Prisma } from "@/generated/prisma/client";
 
 const getUser = vi.fn();
@@ -53,6 +58,7 @@ const {
   VOTE_RATE_LIMIT_MAX_VOTES,
   MAX_COMMENT_LENGTH,
   COMMENT_TOO_LONG_ERROR,
+  UNEXPECTED_ERROR,
 } = await import("./vote-form-state");
 const { signAnonymousVoterId } = await import("./voter-identity");
 
@@ -90,7 +96,10 @@ describe("castVote", () => {
     cookieGet.mockReset();
     cookieSet.mockReset();
 
-    getUser.mockResolvedValue({ data: { user: null }, error: null });
+    getUser.mockResolvedValue({
+      data: { user: null },
+      error: new AuthSessionMissingError(),
+    });
     voteFindFirst.mockResolvedValue(null);
     voteCount.mockResolvedValue(0);
     cookieGet.mockReturnValue(undefined);
@@ -112,6 +121,51 @@ describe("castVote", () => {
       votedItemId: null,
     });
     expect(voteCreate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["can't be reached", new AuthRetryableFetchError("fetch failed", 0)],
+    ["has a server error", new AuthRetryableFetchError("Error", 500)],
+    ["gets too many requests", new AuthApiError("Slow down", 429, "over_request_rate_limit")],
+  ])("stores no vote when Supabase %s (issue #125)", async (_case, error) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    matchupFindUnique.mockResolvedValue(activeMatchup());
+    getUser.mockResolvedValue({ data: { user: null }, error });
+
+    const result = await castVote(
+      "matchup-1",
+      "item-a",
+      initialVoteFormState,
+      new FormData()
+    );
+
+    expect(result).toEqual({ error: UNEXPECTED_ERROR, votedItemId: null });
+    expect(voteCreate).not.toHaveBeenCalled();
+    expect(cookieSet).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledOnce();
+    log.mockRestore();
+  });
+
+  it("counts a rejected sign-in as signed out (issue #125)", async () => {
+    matchupFindUnique.mockResolvedValue(activeMatchup());
+    getUser.mockResolvedValue({
+      data: { user: null },
+      error: new AuthApiError("invalid JWT", 403, "bad_jwt"),
+    });
+    voteCreate.mockResolvedValue({ id: "vote-1", itemId: "item-a" });
+
+    const result = await castVote(
+      "matchup-1",
+      "item-a",
+      initialVoteFormState,
+      new FormData()
+    );
+
+    expect(result).toEqual({ error: null, votedItemId: "item-a" });
+    expect(voteCreate.mock.calls[0][0].data).toMatchObject({
+      userId: null,
+      anonymousVoterIdentifier: "generated-anon-id",
+    });
   });
 
   it("rejects an itemId that isn't one of this matchup's two items", async () => {

@@ -3,6 +3,7 @@
 import { cookies } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { checkSignIn, SignInCheckError } from "@/lib/api/auth";
 import { createClient } from "@/lib/supabase/server";
 import {
   castVoteCore,
@@ -56,6 +57,9 @@ export async function castVote(
     return await castVoteUnsafe(matchupId, itemId, formData);
   } catch (err) {
     unstable_rethrow(err);
+    if (err instanceof SignInCheckError) {
+      console.error("[castVote] vote not stored:", err);
+    }
     return { error: UNEXPECTED_ERROR, votedItemId: null };
   }
 }
@@ -66,9 +70,9 @@ async function castVoteUnsafe(
   formData: FormData
 ): Promise<VoteFormState> {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Throws if Supabase can't check the sign-in, so that a signed-in person's
+  // vote is never stored as an anonymous one (issue #125).
+  const userId = await checkSignIn(() => supabase.auth.getUser());
 
   const cookieStore = await cookies();
   const rawAnonymousCookieValue = cookieStore.get(ANONYMOUS_VOTER_COOKIE)?.value;
@@ -84,7 +88,7 @@ async function castVoteUnsafe(
     matchupId,
     itemId,
     comment,
-    userId: user?.id ?? null,
+    userId,
     rawAnonymousCookieValue,
   });
 
