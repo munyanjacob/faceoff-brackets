@@ -133,6 +133,9 @@ afterEach(() => {
 
 /** Answers that neither renew the sign-in nor say that it is no longer valid. */
 const UNDECIDED: [string, () => Response][] = [
+  // Renewals of the same sign-in that collide (issue #135).
+  ["409", json(409, { error_code: "conflict", msg: "x" })],
+  ["409 with a web page", html(409)],
   ["429", json(429, { error_code: "over_request_rate_limit" })],
   ["429 with a web page", html(429)],
   ["408", json(408, { msg: "timeout" })],
@@ -213,10 +216,10 @@ it("saves a renewed sign-in, for the action and for the browser", async () => {
   expect(renewals()).toBe(1);
 });
 
-const REJECTED = json(400, { error_code: "refresh_token_not_found", msg: "x" });
-
-it("signs out after a rejected renewal", async () => {
-  supabaseAnswers({ renewal: REJECTED });
+it.each([400, 401, 403])("signs out after a renewal rejected with %i", async (status) => {
+  supabaseAnswers({
+    renewal: json(status, { error_code: "refresh_token_not_found", msg: "x" }),
+  });
   const stored = await throughProxy(session(-60, "old"));
   expect(stored.get(SESSION_COOKIE)).toMatchObject({ value: "", maxAge: 0 });
   expect(actionCookies.has(SESSION_COOKIE)).toBe(false);

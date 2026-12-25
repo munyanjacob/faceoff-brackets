@@ -3,11 +3,11 @@ import { getSupabaseAnonKey, getSupabaseUrl } from "@/lib/supabase/env";
 
 /**
  * Whether an error status from Supabase is about the sign-in itself. 408
- * (timeout) and 429 (too many requests) say nothing about it, and neither
- * does a server error.
+ * (timeout), 409 (renewals of the same sign-in collided, issue #135) and 429
+ * (too many requests) say nothing about it, and neither does a server error.
  */
 export function isRejectionStatus(status: number): boolean {
-  return status >= 400 && status < 500 && status !== 408 && status !== 429;
+  return status >= 400 && status < 500 && ![408, 409, 429].includes(status);
 }
 
 const RENEWAL = "/auth/v1/token?grant_type=refresh_token";

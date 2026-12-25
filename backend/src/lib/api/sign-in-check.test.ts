@@ -61,6 +61,11 @@ const FAILED_CHECKS: [string, Answer][] = [
   ["answers 500", json(500, { msg: `Failed for ${TOKEN}` })],
   ["answers 505", json(505, { msg: "Not supported" })],
   ["answers 408", json(408, { msg: "Timed out" })],
+  ["answers 409", json(409, { error_code: "conflict" })],
+  [
+    "answers 409 with a web page",
+    async () => new Response("<html>", { status: 409 }),
+  ],
   ["answers 429", json(429, { error_code: "over_request_rate_limit" })],
   [
     "answers 403 with a web page",
