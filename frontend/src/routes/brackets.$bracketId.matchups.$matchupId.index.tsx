@@ -29,8 +29,6 @@ export const Route = createFileRoute("/brackets/$bracketId/matchups/$matchupId/"
       description: "Pick your side in this head-to-head matchup.",
     }),
   }),
-  // Part of the main bundle, so that a link to this page also opens it offline.
-  codeSplitGroupings: [],
   component: VotePage,
 });
 

@@ -16,8 +16,6 @@ export const Route = createFileRoute("/brackets/$bracketId/")({
       description: "Pick a side in every open matchup before the round clock runs out.",
     }),
   }),
-  // Part of the main bundle, so that a link to this page also opens it offline.
-  codeSplitGroupings: [],
   component: BracketPage,
 });
 

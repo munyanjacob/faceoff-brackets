@@ -16,8 +16,6 @@ export const Route = createFileRoute("/brackets/$bracketId/matchups/$matchupId/r
       description: "See who advanced, the final tally, and voter comments.",
     }),
   }),
-  // Part of the main bundle, so that a link to this page also opens it offline.
-  codeSplitGroupings: [],
   component: ResultPage,
 });
 
