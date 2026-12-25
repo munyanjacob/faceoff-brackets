@@ -7,18 +7,9 @@ import { totalRoundsFor, roundLabel } from "@/lib/bracket-logic";
 import { queryKeys } from "@/lib/queryKeys";
 import type { Timing } from "./useTiming";
 
-export function TimingPanel({
-  bracketId,
-  timing,
-  publishing,
-  onSave,
-}: {
-  bracketId: string;
-  timing: Timing;
-  publishing: boolean;
-  onSave: () => void;
-}) {
-  const { form, change, save, fieldsRef } = timing;
+export function TimingPanel({ bracketId, timing }: { bracketId: string; timing: Timing }) {
+  const { form, change, save, request, fieldsRef } = timing;
+  const saveRequest = request?.kind === "save" ? request : undefined;
   const { defaultMinutes, overrides, startMode, startAt } = form;
 
   const { data: items } = useQuery({
@@ -32,7 +23,7 @@ export function TimingPanel({
       {/* What is being saved or published must stay what is on screen. */}
       <fieldset
         ref={fieldsRef}
-        disabled={publishing || save.isPending}
+        disabled={request?.status === "pending"}
         className="min-w-0 space-y-5"
       >
         <div>
@@ -109,12 +100,12 @@ export function TimingPanel({
           )}
         </div>
 
-        {save.error && (
-          <p className="text-sm text-destructive">{toServiceError(save.error).message}</p>
+        {saveRequest?.status === "error" && (
+          <p className="text-sm text-destructive">{toServiceError(saveRequest.error).message}</p>
         )}
-        {save.isSuccess && <p className="text-sm text-success">Timing saved.</p>}
-        <Button onClick={onSave} variant="outline">
-          {save.isPending ? "Saving…" : "Save timing"}
+        {saveRequest?.status === "success" && <p className="text-sm text-success">Timing saved.</p>}
+        <Button onClick={save} variant="outline">
+          {saveRequest?.status === "pending" ? "Saving…" : "Save timing"}
         </Button>
       </fieldset>
     </section>

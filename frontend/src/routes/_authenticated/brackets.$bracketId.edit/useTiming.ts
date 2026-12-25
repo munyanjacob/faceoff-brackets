@@ -1,7 +1,14 @@
-import { useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
 import { bracketService, ServiceError, type BracketDetail } from "@/services";
 import { queryKeys } from "@/lib/queryKeys";
+import {
+  clearFinishedRequests,
+  draftRequestKey,
+  draftRequests,
+  isDraftBusy,
+  shownTiming,
+} from "./draftRequests";
 import { timingFormFrom, timingRequests, type TimingForm } from "./timing";
 
 /**
@@ -9,14 +16,22 @@ import { timingFormFrom, timingRequests, type TimingForm } from "./timing";
  * both save the same values.
  */
 export function useTiming(bracket: BracketDetail) {
+  const bracketId = bracket.id;
   const queryClient = useQueryClient();
   const fieldsRef = useRef<HTMLFieldSetElement>(null);
   // Null until something is edited, so an untouched panel follows the server.
   const [edited, setEdited] = useState<TimingForm | null>(null);
-  const form = edited ?? timingFormFrom(bracket);
 
-  /** Saves the timing on screen, or throws the reason it can't be saved. */
-  async function saveTiming() {
+  // Re-renders on every change; the requests may predate this visit to the page.
+  useMutationState({ filters: { mutationKey: draftRequestKey(bracketId) } });
+  const request = draftRequests(queryClient, bracketId).at(-1);
+  const form = shownTiming(request, edited, timingFormFrom(bracket));
+
+  // An outcome already seen here isn't shown again on the next visit.
+  useEffect(() => () => clearFinishedRequests(queryClient, bracketId), [queryClient, bracketId]);
+
+  /** Saves the given timing, or throws the reason it can't be saved. */
+  async function saveTiming(timing: TimingForm) {
     // Browsers report text that isn't a number, such as "1e", as empty. Without
     // this check the override would be cleared although it is still on screen.
     for (const input of fieldsRef.current?.querySelectorAll("input") ?? []) {
@@ -30,13 +45,12 @@ export function useTiming(bracket: BracketDetail) {
       }
     }
 
-    const { roundDuration, schedule } = timingRequests(form);
-    await bracketService.updateRoundDuration(bracket.id, roundDuration);
-    const saved = await bracketService.updateSchedule(bracket.id, schedule);
+    const { roundDuration, schedule } = timingRequests(timing);
+    await bracketService.updateRoundDuration(bracketId, roundDuration);
+    const saved = await bracketService.updateSchedule(bracketId, schedule);
 
-    setEdited(timingFormFrom(saved));
     // Cancelled first, so a refetch already under way can't bring back the old timing.
-    const queryKey = queryKeys.bracket(bracket.id);
+    const queryKey = queryKeys.bracket(bracketId);
     await queryClient.cancelQueries({ queryKey });
     queryClient.setQueryData<BracketDetail>(
       queryKey,
@@ -44,15 +58,36 @@ export function useTiming(bracket: BracketDetail) {
     );
   }
 
-  // By default a mutation started offline waits for a connection instead of failing.
-  const save = useMutation({ mutationFn: saveTiming, networkMode: "always" });
+  const save = useMutation({
+    mutationKey: draftRequestKey(bracketId, "save"),
+    mutationFn: saveTiming,
+    // By default a mutation started offline waits for a connection instead of failing.
+    networkMode: "always",
+  });
 
-  function change(changes: Partial<TimingForm>) {
-    setEdited({ ...form, ...changes });
-    save.reset();
+  /** Starts saving or publishing the timing on screen, unless either is under way. */
+  function submit(mutate: (timing: TimingForm) => void) {
+    if (isDraftBusy(queryClient, bracketId)) return;
+    clearFinishedRequests(queryClient, bracketId);
+    mutate(form);
   }
 
-  return { form, change, save, saveTiming, fieldsRef };
+  function change(changes: Partial<TimingForm>) {
+    if (isDraftBusy(queryClient, bracketId)) return;
+    setEdited({ ...form, ...changes });
+    clearFinishedRequests(queryClient, bracketId, "save");
+  }
+
+  return {
+    form,
+    change,
+    submit,
+    // Once saved, follow the server again. Runs only if the creator is still here.
+    save: () => submit((timing) => save.mutate(timing, { onSuccess: () => setEdited(null) })),
+    saveTiming,
+    request,
+    fieldsRef,
+  };
 }
 
 export type Timing = ReturnType<typeof useTiming>;

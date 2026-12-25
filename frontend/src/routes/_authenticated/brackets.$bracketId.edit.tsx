@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { createFileRoute, Link, useBlocker, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useBlocker, useNavigate, useRouter } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { StatusPill } from "@/components/status-pill";
@@ -7,10 +7,12 @@ import { bracketService, toServiceError, type BracketDetail } from "@/services";
 import { pageMeta } from "@/lib/pageMeta";
 import { queryKeys } from "@/lib/queryKeys";
 import { publishBlockReason } from "./brackets.$bracketId.edit/contenderInput";
+import { draftRequestKey } from "./brackets.$bracketId.edit/draftRequests";
 import { ItemsPanel, type TrackSave } from "./brackets.$bracketId.edit/ItemsPanel";
 import { StructurePreview } from "./brackets.$bracketId.edit/StructurePreview";
 import { TimingPanel } from "./brackets.$bracketId.edit/TimingPanel";
 import { useContenderQueue } from "./brackets.$bracketId.edit/useContenderQueue";
+import type { TimingForm } from "./brackets.$bracketId.edit/timing";
 import { useTiming } from "./brackets.$bracketId.edit/useTiming";
 
 export const Route = createFileRoute("/_authenticated/brackets/$bracketId/edit")({
@@ -50,8 +52,8 @@ function EditBracket() {
 function BracketEditor({ bracket }: { bracket: BracketDetail }) {
   const bracketId = bracket.id;
   const navigate = useNavigate();
+  const router = useRouter();
   const queryClient = useQueryClient();
-  const [publishError, setPublishError] = useState<string | null>(null);
   const [hasUnsavedName, setHasUnsavedName] = useState(false);
   const { queue, entries } = useContenderQueue(bracketId);
   const timing = useTiming(bracket);
@@ -82,10 +84,11 @@ function BracketEditor({ bracket }: { bracket: BracketDetail }) {
   });
 
   const publish = useMutation({
+    mutationKey: draftRequestKey(bracketId, "publish"),
     // Publishing can't be undone, so it uses the timing on screen, saved or not.
     // An unchanged start is sent too: only saving checks that it is still ahead.
-    mutationFn: async () => {
-      await timing.saveTiming();
+    mutationFn: async (form: TimingForm) => {
+      await timing.saveTiming(form);
       return bracketService.publish(bracketId);
     },
     // Offline, fail with a message instead of publishing once reconnected.
@@ -93,10 +96,16 @@ function BracketEditor({ bracket }: { bracket: BracketDetail }) {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.myBrackets() });
       await queryClient.invalidateQueries({ queryKey: queryKeys.discover() });
-      navigate({ to: "/brackets/$bracketId", params: { bracketId } });
+      // This also runs after leaving the page, which must not move the creator again.
+      if (router.latestLocation.pathname === `/brackets/${bracketId}/edit`) {
+        navigate({ to: "/brackets/$bracketId", params: { bracketId } });
+      }
     },
-    onError: (caught) => setPublishError(toServiceError(caught).message),
   });
+
+  // Not `publish.isPending`: publishing may have started on an earlier visit to this page.
+  const publishRequest = timing.request?.kind === "publish" ? timing.request : undefined;
+  const publishing = publishRequest?.status === "pending";
 
   // The API accepts changes to drafts only.
   const locked = bracket.status !== "DRAFT";
@@ -124,24 +133,14 @@ function BracketEditor({ bracket }: { bracket: BracketDetail }) {
       <ItemsPanel
         bracketId={bracketId}
         locked={locked}
-        publishing={publish.isPending}
+        publishing={publishing}
         queue={queue}
         entries={entries}
         trackSave={trackSave}
         onHasUnsavedNameChange={setHasUnsavedName}
       />
       <StructurePreview bracketId={bracketId} />
-      {!locked && (
-        <TimingPanel
-          bracketId={bracketId}
-          timing={timing}
-          publishing={publish.isPending}
-          onSave={() => {
-            setPublishError(null);
-            timing.save.mutate();
-          }}
-        />
-      )}
+      {!locked && <TimingPanel bracketId={bracketId} timing={timing} />}
 
       {!locked && (
         <section className="arena-panel p-6">
@@ -154,18 +153,18 @@ function BracketEditor({ bracket }: { bracket: BracketDetail }) {
               {blockReason}
             </p>
           )}
-          {publishError && <p className="mt-3 text-sm text-destructive">{publishError}</p>}
+          {publishRequest?.status === "error" && (
+            <p className="mt-3 text-sm text-destructive">
+              {toServiceError(publishRequest.error).message}
+            </p>
+          )}
           <Button
             className="arena-glow mt-4"
-            disabled={publish.isPending || timing.save.isPending || blockReason !== null}
+            disabled={timing.request?.status === "pending" || blockReason !== null}
             aria-describedby={blockReason ? "publish-block-reason" : undefined}
-            onClick={() => {
-              setPublishError(null);
-              timing.save.reset();
-              publish.mutate();
-            }}
+            onClick={() => timing.submit(publish.mutate)}
           >
-            {publish.isPending ? "Publishing…" : "Publish bracket"}
+            {publishing ? "Publishing…" : "Publish bracket"}
           </Button>
         </section>
       )}
