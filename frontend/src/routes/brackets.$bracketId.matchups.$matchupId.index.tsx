@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Countdown } from "@/components/countdown";
+import { RemoveComment } from "@/components/remove-comment";
 import {
   toServiceError,
   votingService,
@@ -12,10 +13,12 @@ import {
   type MatchupComment,
   type MatchupVotingView,
 } from "@/services";
+import { focusIfLost } from "@/lib/focusIfLost";
 import { COMMENTS_PREVIEW, commentsForSide, votingStage, withVote } from "@/lib/matchup-voting";
 import { pageMeta } from "@/lib/pageMeta";
 import { queryKeys } from "@/lib/queryKeys";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
+import { useCommentRemoval } from "@/hooks/useCommentRemoval";
 
 export const Route = createFileRoute("/brackets/$bracketId/matchups/$matchupId/")({
   head: () => ({
@@ -29,11 +32,6 @@ export const Route = createFileRoute("/brackets/$bracketId/matchups/$matchupId/"
 
 /** Rejections of a vote because the matchup isn't open for voting. */
 const NOT_OPEN_CODES = ["ROUND_CLOSED", "MATCHUP_NOT_VOTABLE"];
-
-/** Focuses an element unless the visitor has moved on to another control. */
-function focusIfLost(element: HTMLElement | null) {
-  if (document.activeElement === document.body) element?.focus();
-}
 
 /** One contender. With `radio`, the whole panel is a click target for it. */
 function Contender({
@@ -213,8 +211,16 @@ function VoteForm({
   );
 }
 
-/** The comments left for one contender, newest first. */
-function ContenderComments({ item, comments }: { item: BracketItem; comments: MatchupComment[] }) {
+/** The comments left for one contender, newest first. With `onRemove`, each can be removed. */
+function ContenderComments({
+  item,
+  comments,
+  onRemove,
+}: {
+  item: BracketItem;
+  comments: MatchupComment[];
+  onRemove: ((commentId: string) => Promise<void>) | null;
+}) {
   const headingId = useId();
   const [expanded, setExpanded] = useState(false);
   const firstRevealed = useRef<HTMLLIElement>(null);
@@ -227,7 +233,7 @@ function ContenderComments({ item, comments }: { item: BracketItem; comments: Ma
 
   return (
     <section aria-labelledby={headingId} className="min-w-0">
-      <h3 id={headingId} className="font-semibold">
+      <h3 id={headingId} tabIndex={-1} className="font-semibold outline-none">
         {item.title}
       </h3>
       {shown.length === 0 ? (
@@ -239,9 +245,17 @@ function ContenderComments({ item, comments }: { item: BracketItem; comments: Ma
               key={comment.id}
               ref={index === COMMENTS_PREVIEW ? firstRevealed : undefined}
               tabIndex={index === COMMENTS_PREVIEW ? -1 : undefined}
-              className="arena-panel whitespace-pre-wrap p-4 text-sm"
+              className="arena-panel p-4 text-sm"
             >
-              {comment.comment}
+              <p id={`comment-${comment.id}`} className="whitespace-pre-wrap">
+                {comment.comment}
+              </p>
+              {onRemove && (
+                <RemoveComment
+                  textId={`comment-${comment.id}`}
+                  onRemove={() => onRemove(comment.id)}
+                />
+              )}
             </li>
           ))}
         </ul>
@@ -267,6 +281,7 @@ function VotePage() {
   // The answer to a vote cast on this page, as opposed to on an earlier visit.
   const [response, setResponse] = useState<CastVoteResponse | null>(null);
   const confirmation = useRef<HTMLDivElement>(null);
+  const removal = useCommentRemoval(bracketId, matchupId);
 
   const { data, isLoading } = useQuery({
     queryKey: queryKeys.matchup(bracketId, matchupId),
@@ -370,9 +385,17 @@ function VotePage() {
           </h2>
           <div className="mt-4 grid grid-cols-1 gap-x-4 gap-y-8 sm:grid-cols-2">
             {contenders.map((item) => (
-              <ContenderComments key={item.id} item={item} comments={data.comments} />
+              <ContenderComments
+                key={item.id}
+                item={item}
+                comments={data.comments}
+                onRemove={removal.canRemove ? removal.remove : null}
+              />
             ))}
           </div>
+          <p role="status" className="sr-only">
+            {removal.status}
+          </p>
         </section>
       )}
 

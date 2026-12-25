@@ -369,6 +369,37 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
 
+  /brackets/{bracketId}/matchups/{matchupId}/comments/{commentId}:
+    parameters:
+      - $ref: "#/components/parameters/BracketId"
+      - $ref: "#/components/parameters/MatchupId"
+      - name: commentId
+        in: path
+        required: true
+        description: The comment's `MatchupComment.id`.
+        schema: { type: string, format: uuid }
+    delete:
+      tags: [brackets]
+      operationId: removeMatchupComment
+      summary: Remove a voter's comment
+      description: >
+        For the bracket's creator only, whatever the matchup's status.
+        Permanently deletes the comment's text. The vote it came with still
+        counts, and the voter can't vote again or add another comment to it.
+        Removing a comment that was already removed also returns `204`.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Removed. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: >
+            Bracket doesn't exist or isn't owned by the caller (the two are
+            indistinguishable), or the comment doesn't belong to this matchup
+            and bracket.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
   /matchups/{matchupId}/votes:
     parameters:
       - $ref: "#/components/parameters/MatchupId"

@@ -1,4 +1,4 @@
-import type { MatchupComment, MatchupVotingView } from "@/services/types";
+import type { MatchupComment, MatchupResult, MatchupVotingView } from "@/services/types";
 
 export type VotingStage =
   | { kind: "pending" }
@@ -33,6 +33,15 @@ export function commentsForSide(
   const all = comments.filter((comment) => comment.itemId === itemId);
   if (expanded || all.length <= COMMENTS_PREVIEW) return { shown: all, hasMore: false };
   return { shown: all.slice(0, COMMENTS_PREVIEW), hasMore: true };
+}
+
+/** The voting view or result without a comment that was removed. */
+export function withoutComment<View extends MatchupVotingView | MatchupResult>(
+  view: View,
+  commentId: string,
+): View {
+  if (!("comments" in view)) return view;
+  return { ...view, comments: view.comments.filter((comment) => comment.id !== commentId) };
 }
 
 /**

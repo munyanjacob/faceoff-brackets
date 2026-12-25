@@ -1,6 +1,8 @@
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { RemoveComment } from "@/components/remove-comment";
 import { Button } from "@/components/ui/button";
+import { useCommentRemoval } from "@/hooks/useCommentRemoval";
 import { resultsService, type BracketItem } from "@/services";
 import { pageMeta } from "@/lib/pageMeta";
 import { queryKeys } from "@/lib/queryKeys";
@@ -40,6 +42,8 @@ function ResultPage() {
     queryKey: queryKeys.matchupResult(bracketId, matchupId),
     queryFn: () => resultsService.getMatchupResult(bracketId, matchupId),
   });
+
+  const removal = useCommentRemoval(bracketId, matchupId);
 
   // A cached "not completed" may be out of date, and is kept when refreshing it
   // fails, so only an answer received since this page opened counts.
@@ -82,22 +86,35 @@ function ResultPage() {
           </div>
 
           <section className="mt-10">
-            <h2 className="text-stencil text-xl">Voter comments</h2>
+            <h2 tabIndex={-1} className="text-stencil text-xl outline-none">
+              Voter comments
+            </h2>
             {data.comments.length === 0 ? (
               <p className="mt-3 text-sm text-muted-foreground">No comments on this matchup.</p>
             ) : (
               <ul className="mt-4 space-y-3">
                 {data.comments.map((comment) => (
-                  <li key={comment.id} className="arena-panel p-4">
-                    <p className="text-sm">{comment.comment}</p>
+                  <li key={comment.id} className="arena-panel break-words p-4">
+                    <p id={`comment-${comment.id}`} className="text-sm">
+                      {comment.comment}
+                    </p>
                     <p className="mt-2 text-xs text-muted-foreground">
                       voted{" "}
                       {comment.itemId === data.winner.id ? data.winner.title : data.loser.title}
                     </p>
+                    {removal.canRemove && (
+                      <RemoveComment
+                        textId={`comment-${comment.id}`}
+                        onRemove={() => removal.remove(comment.id)}
+                      />
+                    )}
                   </li>
                 ))}
               </ul>
             )}
+            <p role="status" className="sr-only">
+              {removal.status}
+            </p>
           </section>
         </>
       )}

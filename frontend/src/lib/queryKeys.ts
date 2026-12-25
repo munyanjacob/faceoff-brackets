@@ -6,6 +6,9 @@
  */
 export const queryKeys = {
   bracket: (bracketId: string) => ["bracket", bracketId] as const,
+  /** Whether one user created the bracket. Kept apart per user, so it can't outlive a sign-in. */
+  bracketOwner: (bracketId: string, userId: string | undefined) =>
+    ["bracket", bracketId, "owner", userId] as const,
   items: (bracketId: string) => ["items", bracketId] as const,
   matchups: (bracketId: string) => ["matchups", bracketId] as const,
   matchup: (bracketId: string, matchupId: string) => ["matchup", bracketId, matchupId] as const,

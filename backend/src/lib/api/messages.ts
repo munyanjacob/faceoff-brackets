@@ -24,6 +24,10 @@ export const BRACKET_NOT_FOUND_MESSAGE = "This bracket no longer exists.";
  * bracket. */
 export const ITEM_NOT_FOUND_MESSAGE = "This item no longer exists.";
 
+/** The 404 `NOT_FOUND` message for a comment id that doesn't exist within its
+ * matchup and bracket. */
+export const COMMENT_NOT_FOUND_MESSAGE = "This comment no longer exists.";
+
 /** `NOT_DRAFT` message for the item-mutation endpoints/actions
  * (`items/route.ts`'s `POST`, `items/[itemId]/route.ts`, `./actions.ts`). */
 export const NOT_DRAFT_ITEMS_MESSAGE =
