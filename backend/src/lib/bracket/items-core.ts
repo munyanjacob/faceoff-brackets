@@ -1,5 +1,6 @@
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import { withLockedDraft } from "@/lib/bracket/publish-core";
 import {
   validateBracketItemForm,
   validateNewItemId,
@@ -23,6 +24,10 @@ import { uploadBracketItemImage } from "@/app/dashboard/brackets/[id]/edit/image
  * the REST routes via `request.formData()` since it's the natural fit for
  * an endpoint that can also carry an uploaded image file), so there's no
  * JSON-vs-FormData translation needed here.
+ *
+ * Each function first checks the bracket it was given, so that a late request
+ * uploads nothing. It then saves through `withLockedDraft`, which checks
+ * again: the bracket may have been published in the meantime (issue #99).
  */
 
 export const IMAGE_UPLOAD_ERROR = "Failed to upload the image. Please try again.";
@@ -66,9 +71,10 @@ type AddItemOutcome =
 /**
  * Order mirrors both entry points exactly: DRAFT status (409/`NOT_DRAFT`)
  * -> form validation (400) -> ID already used, if one was sent -> image
- * upload, if any (502/`IMAGE_UPLOAD_FAILED`) -> create. Only a validated,
- * non-null `image` triggers an upload; a rejected title never reaches this
- * (validation ran first), so a bad title can never trigger a needless upload.
+ * upload, if any (502/`IMAGE_UPLOAD_FAILED`) -> create, unless the bracket
+ * was published meanwhile (409/`NOT_DRAFT`). Only a validated, non-null
+ * `image` triggers an upload; a rejected title never reaches this (validation
+ * ran first), so a bad title can never trigger a needless upload.
  *
  * A caller that sends an `id` can safely repeat the request (issue #97): the
  * saved item comes back as it is now, whatever else the repeat contains.
@@ -108,18 +114,21 @@ export async function addBracketItemCore(
   }
 
   try {
-    const item = await prisma.bracketItem.create({
-      data: {
-        id,
-        bracketId: bracket.id,
-        title: validated.data.title,
-        description: validated.data.description,
-        imageUrl,
-      },
+    return await withLockedDraft(bracket.id, async (tx) => {
+      const item = await tx.bracketItem.create({
+        data: {
+          id,
+          bracketId: bracket.id,
+          title: validated.data.title,
+          description: validated.data.description,
+          imageUrl,
+        },
+      });
+      return { kind: "created", item };
     });
-    return { kind: "created", item };
   } catch (err) {
     // A simultaneous request with the same ID was saved after the check above.
+    // The error ended the transaction, so the lookup has to run outside it.
     if (
       id &&
       err instanceof Prisma.PrismaClientKnownRequestError &&
@@ -134,34 +143,17 @@ export async function addBracketItemCore(
   }
 }
 
-type FindOwnedItemOutcome =
-  | { kind: "notDraft" }
-  | { kind: "itemNotFound" }
-  | { kind: "found"; item: NonNullable<Awaited<ReturnType<typeof prisma.bracketItem.findFirst>>> };
-
 /**
- * The DRAFT-status + item-lookup pipeline shared by `updateBracketItemCore`
- * and `removeBracketItemCore` - scoped to `bracketId` (never `itemId`
- * alone), so an item id can never be used to reach into a bracket the
- * caller doesn't own, or a different bracket of their own.
+ * Scoped to `bracketId` (never `itemId` alone), so an item id can never be
+ * used to reach into a bracket the caller doesn't own, or a different bracket
+ * of their own.
  */
-async function requireDraftItem(
-  bracket: ItemOwningBracket,
+function findItem(
+  db: Prisma.TransactionClient,
+  bracketId: string,
   itemId: string
-): Promise<FindOwnedItemOutcome> {
-  if (bracket.status !== "DRAFT") {
-    return { kind: "notDraft" };
-  }
-
-  const item = await prisma.bracketItem.findFirst({
-    where: { id: itemId, bracketId: bracket.id },
-  });
-
-  if (!item) {
-    return { kind: "itemNotFound" };
-  }
-
-  return { kind: "found", item };
+) {
+  return db.bracketItem.findFirst({ where: { id: itemId, bracketId } });
 }
 
 type UpdateItemOutcome =
@@ -174,7 +166,8 @@ type UpdateItemOutcome =
 /**
  * Order mirrors both entry points exactly: DRAFT status (409) -> item
  * lookup scoped to `bracketId` (404) -> form validation (400) -> image
- * upload, if any (502) -> update.
+ * upload, if any (502) -> update, unless the bracket was published (409) or
+ * the item removed (404) meanwhile.
  *
  * When no new file was chosen, `imageUrl` stays `undefined`, so the spread
  * below omits the key entirely and Prisma leaves the existing `image_url`
@@ -186,9 +179,11 @@ export async function updateBracketItemCore(
   itemId: string,
   formData: FormData
 ): Promise<UpdateItemOutcome> {
-  const lookup = await requireDraftItem(bracket, itemId);
-  if (lookup.kind !== "found") {
-    return lookup;
+  if (bracket.status !== "DRAFT") {
+    return { kind: "notDraft" };
+  }
+  if (!(await findItem(prisma, bracket.id, itemId))) {
+    return { kind: "itemNotFound" };
   }
 
   const validated = validateBracketItemForm(formData);
@@ -205,16 +200,20 @@ export async function updateBracketItemCore(
     }
   }
 
-  const item = await prisma.bracketItem.update({
-    where: { id: lookup.item.id },
-    data: {
-      title: validated.data.title,
-      description: validated.data.description,
-      ...(imageUrl ? { imageUrl } : {}),
-    },
+  return withLockedDraft(bracket.id, async (tx) => {
+    if (!(await findItem(tx, bracket.id, itemId))) {
+      return { kind: "itemNotFound" };
+    }
+    const item = await tx.bracketItem.update({
+      where: { id: itemId },
+      data: {
+        title: validated.data.title,
+        description: validated.data.description,
+        ...(imageUrl ? { imageUrl } : {}),
+      },
+    });
+    return { kind: "updated", item };
   });
-
-  return { kind: "updated", item };
 }
 
 type RemoveItemOutcome =
@@ -228,12 +227,16 @@ export async function removeBracketItemCore(
   bracket: ItemOwningBracket,
   itemId: string
 ): Promise<RemoveItemOutcome> {
-  const lookup = await requireDraftItem(bracket, itemId);
-  if (lookup.kind !== "found") {
-    return lookup;
+  if (bracket.status !== "DRAFT") {
+    return { kind: "notDraft" };
   }
 
-  await prisma.bracketItem.delete({ where: { id: lookup.item.id } });
-
-  return { kind: "removed", item: lookup.item };
+  return withLockedDraft(bracket.id, async (tx) => {
+    const item = await findItem(tx, bracket.id, itemId);
+    if (!item) {
+      return { kind: "itemNotFound" };
+    }
+    await tx.bracketItem.delete({ where: { id: itemId } });
+    return { kind: "removed", item };
+  });
 }

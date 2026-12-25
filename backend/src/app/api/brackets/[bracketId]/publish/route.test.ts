@@ -13,17 +13,29 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const getAuthenticatedUserId = vi.fn();
 const bracketFindFirst = vi.fn();
 const bracketUpdate = vi.fn();
-const itemCount = vi.fn();
 const itemFindMany = vi.fn();
 const roundCreate = vi.fn();
 
+// The bracket as the transaction finds it. By default nothing changed since
+// the request looked it up.
+const bracketFindUniqueOrThrow = vi.fn();
+const lockBracket = vi.fn();
+function bracketNow() {
+  return bracketFindFirst.mock.results.at(-1)?.value;
+}
+
 // `$transaction` is exercised with an interactive-transaction callback, the
-// same shape Prisma itself calls with a `tx` client - here `tx` is just the
-// same mocked `bracket`/`round`, so assertions below can keep asserting
+// same shape Prisma itself calls with a `tx` client - here `tx` is made of
+// the same mocks, so assertions below can keep asserting
 // against `bracketUpdate`/`roundCreate` directly.
 const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
   callback({
-    bracket: { update: bracketUpdate },
+    $queryRaw: lockBracket,
+    bracket: {
+      findUniqueOrThrow: bracketFindUniqueOrThrow,
+      update: bracketUpdate,
+    },
+    bracketItem: { findMany: itemFindMany },
     round: { create: roundCreate },
   })
 );
@@ -35,9 +47,7 @@ vi.mock("@/lib/api/auth", async (importOriginal) => {
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    bracket: { findFirst: bracketFindFirst, update: bracketUpdate },
-    bracketItem: { count: itemCount, findMany: itemFindMany },
-    round: { create: roundCreate },
+    bracket: { findFirst: bracketFindFirst },
     $transaction: transaction,
   },
 }));
@@ -77,7 +87,12 @@ describe("POST /brackets/{bracketId}/publish", () => {
     getAuthenticatedUserId.mockReset();
     bracketFindFirst.mockReset();
     bracketUpdate.mockReset();
-    itemCount.mockReset();
+    lockBracket.mockReset();
+    lockBracket.mockImplementation(async () => [
+      { status: (await bracketNow()).status },
+    ]);
+    bracketFindUniqueOrThrow.mockReset();
+    bracketFindUniqueOrThrow.mockImplementation(bracketNow);
     itemFindMany.mockReset();
     roundCreate.mockReset();
     transaction.mockClear();
@@ -105,7 +120,6 @@ describe("POST /brackets/{bracketId}/publish", () => {
   it("looks the bracket up scoped to the signed-in creator, not by id alone", async () => {
     getAuthenticatedUserId.mockResolvedValue("creator-1");
     bracketFindFirst.mockResolvedValue({ ...DRAFT_BRACKET });
-    itemCount.mockResolvedValue(2);
 
     await POST(publishRequest("bracket-1", "Bearer token"), context("bracket-1"));
 
@@ -142,7 +156,7 @@ describe("POST /brackets/{bracketId}/publish", () => {
       code: "NOT_DRAFT",
       message: "This bracket has already been published.",
     });
-    expect(itemCount).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
     expect(bracketUpdate).not.toHaveBeenCalled();
   });
 
@@ -179,7 +193,7 @@ describe("POST /brackets/{bracketId}/publish", () => {
   it("returns 409 TOO_FEW_ITEMS with the exact existing message when there is only 1 item", async () => {
     getAuthenticatedUserId.mockResolvedValue("creator-1");
     bracketFindFirst.mockResolvedValue({ ...DRAFT_BRACKET });
-    itemCount.mockResolvedValue(1);
+    itemFindMany.mockResolvedValue([{ id: "item-1" }]);
 
     const response = await POST(publishRequest("bracket-1", "Bearer token"), context("bracket-1"));
 
@@ -189,15 +203,13 @@ describe("POST /brackets/{bracketId}/publish", () => {
       message: "Add at least 2 items before publishing this bracket.",
     });
     expect(bracketUpdate).not.toHaveBeenCalled();
-    expect(itemFindMany).not.toHaveBeenCalled();
     expect(roundCreate).not.toHaveBeenCalled();
-    expect(transaction).not.toHaveBeenCalled();
   });
 
   it("returns 409 TOO_FEW_ITEMS when there are zero items", async () => {
     getAuthenticatedUserId.mockResolvedValue("creator-1");
     bracketFindFirst.mockResolvedValue({ ...DRAFT_BRACKET });
-    itemCount.mockResolvedValue(0);
+    itemFindMany.mockResolvedValue([]);
 
     const response = await POST(publishRequest("bracket-1", "Bearer token"), context("bracket-1"));
 
@@ -211,7 +223,6 @@ describe("POST /brackets/{bracketId}/publish", () => {
   it("fetches items in the same order (createdAt ascending) the preview/publish Server Action uses", async () => {
     getAuthenticatedUserId.mockResolvedValue("creator-1");
     bracketFindFirst.mockResolvedValue({ ...DRAFT_BRACKET });
-    itemCount.mockResolvedValue(2);
 
     await POST(publishRequest("bracket-1", "Bearer token"), context("bracket-1"));
 
@@ -230,7 +241,6 @@ describe("POST /brackets/{bracketId}/publish", () => {
       ...DRAFT_BRACKET,
       defaultRoundDurationMinutes: 45,
     });
-    itemCount.mockResolvedValue(2);
     itemFindMany.mockResolvedValue([{ id: "item-1" }, { id: "item-2" }]);
 
     const response = await POST(publishRequest("bracket-1", "Bearer token"), context("bracket-1"));
@@ -281,7 +291,6 @@ describe("POST /brackets/{bracketId}/publish", () => {
       ...DRAFT_BRACKET,
       scheduledStartAt: new Date("2026-06-01T09:00:00.000Z"),
     });
-    itemCount.mockResolvedValue(2);
     itemFindMany.mockResolvedValue([{ id: "item-1" }, { id: "item-2" }]);
 
     const response = await POST(publishRequest("bracket-1", "Bearer token"), context("bracket-1"));
@@ -319,7 +328,6 @@ describe("POST /brackets/{bracketId}/publish", () => {
     getAuthenticatedUserId.mockResolvedValue("creator-1");
     // 3 items -> next power of two is 4 -> 1 bye + 1 real matchup.
     bracketFindFirst.mockResolvedValue({ ...DRAFT_BRACKET });
-    itemCount.mockResolvedValue(3);
     itemFindMany.mockResolvedValue([
       { id: "item-1" },
       { id: "item-2" },
@@ -360,7 +368,6 @@ describe("POST /brackets/{bracketId}/publish", () => {
       defaultRoundDurationMinutes: 60,
       roundDurationOverrides: { "1": 15 },
     });
-    itemCount.mockResolvedValue(2);
 
     await POST(publishRequest("bracket-1", "Bearer token"), context("bracket-1"));
 
@@ -372,6 +379,45 @@ describe("POST /brackets/{bracketId}/publish", () => {
     });
 
     vi.useRealTimers();
+  });
+
+  it("locks the bracket before reading its timing and items, and uses what it finds then (issue #99)", async () => {
+    getAuthenticatedUserId.mockResolvedValue("creator-1");
+    bracketFindFirst.mockResolvedValue({ ...DRAFT_BRACKET });
+    bracketFindUniqueOrThrow.mockResolvedValue({
+      ...DRAFT_BRACKET,
+      scheduledStartAt: new Date("2099-06-01T09:00:00.000Z"),
+      defaultRoundDurationMinutes: 20,
+    });
+
+    await POST(publishRequest("bracket-1", "Bearer token"), context("bracket-1"));
+
+    const [sql, id] = lockBracket.mock.calls[0];
+    expect(sql.join("?")).toMatch(/WHERE id = \? FOR UPDATE/);
+    expect(id).toBe("bracket-1");
+    const [locked, timing, items] = [
+      lockBracket,
+      bracketFindUniqueOrThrow,
+      itemFindMany,
+    ].map((mock) => mock.mock.invocationCallOrder[0]);
+    expect(locked).toBeLessThan(timing);
+    expect(locked).toBeLessThan(items);
+    expect(roundCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({ status: "PENDING", durationMinutes: 20 }),
+    });
+  });
+
+  it("returns 409 NOT_DRAFT and creates no second round when another request published first", async () => {
+    getAuthenticatedUserId.mockResolvedValue("creator-1");
+    bracketFindFirst.mockResolvedValue({ ...DRAFT_BRACKET });
+    lockBracket.mockResolvedValue([{ status: "ACTIVE" }]);
+
+    const response = await POST(publishRequest("bracket-1", "Bearer token"), context("bracket-1"));
+
+    expect(response.status).toBe(409);
+    expect((await response.json()).code).toBe("NOT_DRAFT");
+    expect(bracketUpdate).not.toHaveBeenCalled();
+    expect(roundCreate).not.toHaveBeenCalled();
   });
 
   it("applies CORS headers on every response - unauthorized, not found, business error, and success", async () => {
@@ -397,7 +443,6 @@ describe("POST /brackets/{bracketId}/publish", () => {
 
     getAuthenticatedUserId.mockResolvedValueOnce("creator-1");
     bracketFindFirst.mockResolvedValueOnce({ ...DRAFT_BRACKET });
-    itemCount.mockResolvedValueOnce(2);
     const success = await POST(publishRequest("bracket-1", "Bearer token"), context("bracket-1"));
     expect(success.headers.get("Access-Control-Allow-Origin")).toBe(
       ALLOWED_ORIGIN
@@ -408,7 +453,7 @@ describe("POST /brackets/{bracketId}/publish", () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     getAuthenticatedUserId.mockResolvedValue("creator-1");
     bracketFindFirst.mockResolvedValue({ ...DRAFT_BRACKET });
-    itemCount.mockRejectedValue(new Error("connection reset"));
+    itemFindMany.mockRejectedValue(new Error("connection reset"));
 
     const response = await POST(publishRequest("bracket-1", "Bearer token"), context("bracket-1"));
 

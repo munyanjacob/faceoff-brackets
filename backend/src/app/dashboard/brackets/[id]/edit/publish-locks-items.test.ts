@@ -26,7 +26,6 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 const getUser = vi.fn();
 const bracketFindFirst = vi.fn();
 const bracketUpdate = vi.fn();
-const itemCount = vi.fn();
 const itemFindFirst = vi.fn();
 const itemFindMany = vi.fn();
 const itemCreate = vi.fn();
@@ -54,11 +53,14 @@ vi.mock("@/lib/supabase/server", () => ({
   })),
 }));
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    bracket: { findFirst: bracketFindFirst, update: bracketUpdate },
+vi.mock("@/lib/prisma", () => {
+  const db = {
+    bracket: {
+      findFirst: bracketFindFirst,
+      findUniqueOrThrow: async () => ({ ...bracket }),
+      update: bracketUpdate,
+    },
     bracketItem: {
-      count: itemCount,
       findFirst: itemFindFirst,
       findMany: itemFindMany,
       create: itemCreate,
@@ -66,18 +68,16 @@ vi.mock("@/lib/prisma", () => ({
       delete: itemDelete,
     },
     round: { create: roundCreate },
-    // Same shape as the real interactive transaction (#18): the callback
-    // gets a `tx` whose relevant methods are these same shared mocks, so
-    // `publishBracket`'s Round creation is visible to assertions below.
-    $transaction: vi.fn(
-      async (callback: (tx: unknown) => Promise<unknown>) =>
-        callback({
-          bracket: { update: bracketUpdate },
-          round: { create: roundCreate },
-        })
-    ),
-  },
-}));
+    // The query that locks the bracket and reads its status.
+    $queryRaw: async () => [{ status: bracket.status }],
+  };
+  return {
+    prisma: {
+      ...db,
+      $transaction: async (run: (tx: unknown) => Promise<unknown>) => run(db),
+    },
+  };
+});
 
 vi.mock("next/cache", () => ({ revalidatePath }));
 vi.mock("./image-upload", () => ({ uploadBracketItemImage }));
@@ -87,7 +87,7 @@ const { initialPublishFormState } = await import("./publish-form-state");
 const { addItem, updateItem, removeItem } = await import("./actions");
 const { initialItemFormState } = await import("./item-form-state");
 
-function formData(fields: Record<string, string>): FormData {
+function formData(fields: Record<string, string | File>): FormData {
   const data = new FormData();
   for (const [key, value] of Object.entries(fields)) {
     data.set(key, value);
@@ -100,7 +100,6 @@ describe("publishing locks out #11's item actions for real, not just via a hidde
     getUser.mockReset();
     bracketFindFirst.mockReset();
     bracketUpdate.mockReset();
-    itemCount.mockReset();
     itemFindFirst.mockReset();
     itemFindMany.mockReset();
     itemCreate.mockReset();
@@ -146,7 +145,6 @@ describe("publishing locks out #11's item actions for real, not just via a hidde
         return { ...bracket };
       }
     );
-    itemCount.mockImplementation(async () => items.length);
     itemFindMany.mockImplementation(async () => [...items]);
     itemFindFirst.mockImplementation(
       async ({ where }: { where: { id: string; bracketId: string } }) =>
@@ -223,4 +221,39 @@ describe("publishing locks out #11's item actions for real, not just via a hidde
     });
     expect(itemCreate).not.toHaveBeenCalled();
   });
+
+  it.each(["ACTIVE", "SCHEDULED"])(
+    "refuses an add and an edit when the bracket becomes %s during their image upload (issue #99)",
+    async (status) => {
+      if (status === "SCHEDULED") {
+        bracket.scheduledStartAt = new Date("2099-01-01T09:00:00.000Z");
+      }
+      const image = new File(["x"], "poster.png", { type: "image/png" });
+      const fields = formData({ title: "Too late", image });
+      const publish = () =>
+        publishBracket("bracket-1", initialPublishFormState, new FormData());
+      const add = () => addItem("bracket-1", initialItemFormState, fields);
+      const edit = () =>
+        updateItem("bracket-1", "item-1", initialItemFormState, fields);
+
+      for (const change of [add, edit]) {
+        bracket.status = "DRAFT";
+        roundCreate.mockClear();
+        uploadBracketItemImage.mockImplementationOnce(async () => {
+          expect(await publish()).toEqual({ error: null });
+          return "https://example.test/new.png";
+        });
+
+        expect(await change()).toEqual({
+          error:
+            "This bracket is no longer a draft, so its items can't be changed.",
+        });
+        expect(bracket.status).toBe(status);
+        expect(roundCreate).toHaveBeenCalledTimes(1);
+      }
+      expect(uploadBracketItemImage).toHaveBeenCalledTimes(2);
+      expect(itemCreate).not.toHaveBeenCalled();
+      expect(itemUpdate).not.toHaveBeenCalled();
+    }
+  );
 });

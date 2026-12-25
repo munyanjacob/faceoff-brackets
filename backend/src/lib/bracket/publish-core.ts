@@ -1,3 +1,4 @@
+import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { buildRoundOnePlan } from "@/lib/bracket/build-round-one";
 import { parseStoredRoundDurationOverrides } from "@/app/dashboard/brackets/[id]/edit/round-duration";
@@ -39,12 +40,46 @@ export type PublishBracketOutcome =
   | { kind: "published"; bracket: PublishableBracket };
 
 /**
+ * Runs `run` in a transaction that holds the bracket's row lock, or returns
+ * `notDraft` if the bracket is no longer a draft once the lock is held (issue
+ * #99). Publishing and every contender change go through this, so they wait
+ * for each other instead of acting on a status that is about to change.
+ *
+ * Read anything the change depends on through `tx`, inside `run`: each
+ * statement then sees what the previous lock holder committed. Keep `run`
+ * short, with no uploads or other network calls. The lock ends with the
+ * transaction, as Supabase's transaction pooler requires.
+ */
+export async function withLockedDraft<T>(
+  bracketId: string,
+  run: (tx: Prisma.TransactionClient) => Promise<T>
+): Promise<T | { kind: "notDraft" }> {
+  return prisma.$transaction(
+    async (tx) => {
+      const [locked] = await tx.$queryRaw<{ status: string }[]>`
+        SELECT status::text AS status FROM public.brackets
+        WHERE id = ${bracketId} FOR UPDATE`;
+      if (locked?.status !== "DRAFT") {
+        return { kind: "notDraft" as const };
+      }
+      return run(tx);
+    },
+    // Longer than Prisma's defaults (2s and 5s), because the time spent
+    // waiting for other changes to the same bracket counts too.
+    { maxWait: 10_000, timeout: 15_000 }
+  );
+}
+
+/**
  * Flips `bracket.status` from `DRAFT` to `ACTIVE` (an immediate start) or
  * `SCHEDULED` (a future `scheduledStartAt` was chosen), stamps
  * `publishedAt`, and creates round 1's `Round`+`Matchup` rows from the
- * bracket's current items, all inside one `prisma.$transaction` - so a
- * bracket can never be left `ACTIVE`/`SCHEDULED` with no `Round` row if
- * something fails partway.
+ * bracket's current items, all inside one transaction - so a bracket can
+ * never be left `ACTIVE`/`SCHEDULED` with no `Round` row if something fails
+ * partway.
+ *
+ * The status, timing and items are read after taking the bracket's lock. The
+ * row passed in only serves to refuse an already published bracket early.
  *
  * `bracket.status !== "DRAFT"` is a distinct, non-404/non-throw case, and
  * doubles as "no unpublish": since publishing is the only thing that ever
@@ -68,35 +103,31 @@ export async function publishBracketCore(
     return { kind: "notDraft" };
   }
 
-  const itemCount = await prisma.bracketItem.count({
-    where: { bracketId: bracket.id },
-  });
+  return withLockedDraft(bracket.id, async (tx) => {
+    const draft = await tx.bracket.findUniqueOrThrow({
+      where: { id: bracket.id },
+    });
+    const items = await tx.bracketItem.findMany({
+      where: { bracketId: bracket.id },
+      orderBy: { createdAt: "asc" },
+    });
 
-  if (itemCount < MINIMUM_ITEM_COUNT) {
-    return { kind: "tooFewItems" };
-  }
+    if (items.length < MINIMUM_ITEM_COUNT) {
+      return { kind: "tooFewItems" };
+    }
 
-  const status = bracket.scheduledStartAt ? "SCHEDULED" : "ACTIVE";
-  const immediateStart = status === "ACTIVE";
-  const publishedAt = new Date();
+    const status = draft.scheduledStartAt ? "SCHEDULED" : "ACTIVE";
+    const publishedAt = new Date();
+    const overrides = parseStoredRoundDurationOverrides(
+      draft.roundDurationOverrides
+    );
 
-  const items = await prisma.bracketItem.findMany({
-    where: { bracketId: bracket.id },
-    orderBy: { createdAt: "asc" },
-  });
+    const roundPlan = buildRoundOnePlan(items, {
+      durationMinutes: overrides[1] ?? draft.defaultRoundDurationMinutes,
+      immediateStart: status === "ACTIVE",
+      now: publishedAt,
+    });
 
-  const overrides = parseStoredRoundDurationOverrides(
-    bracket.roundDurationOverrides
-  );
-  const durationMinutes = overrides[1] ?? bracket.defaultRoundDurationMinutes;
-
-  const roundPlan = buildRoundOnePlan(items, {
-    durationMinutes,
-    immediateStart,
-    now: publishedAt,
-  });
-
-  const updatedBracket = await prisma.$transaction(async (tx) => {
     const updated = await tx.bracket.update({
       where: { id: bracket.id },
       data: { status, publishedAt },
@@ -121,8 +152,6 @@ export async function publishBracketCore(
       },
     });
 
-    return updated;
+    return { kind: "published", bracket: updated };
   });
-
-  return { kind: "published", bracket: updatedBracket };
 }
