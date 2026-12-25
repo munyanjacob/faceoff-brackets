@@ -56,6 +56,14 @@ export interface UpsertItemInput {
   image?: File | undefined;
 }
 
+export interface AddItemInput extends UpsertItemInput {
+  /**
+   * A UUID chosen by the caller. Sending the same one again returns the saved
+   * item unchanged instead of adding another.
+   */
+  id?: string | undefined;
+}
+
 export interface UpdateRoundDurationRequest {
   defaultRoundDurationMinutes: number;
   overrides: Record<string, number>;

@@ -283,7 +283,9 @@ listMine(): Promise<BracketWithRounds[]>
 create(input: { title: string; description?: string; visibility: Visibility; votingRequirement: VotingRequirement }): Promise<Bracket>
 get(bracketId: string): Promise<BracketDetail>              // works for anyone; richer fields if caller is the owner — see openapi.yaml
 listItems(bracketId: string): Promise<BracketItem[]>          // owner-only
-addItem(bracketId: string, input: { title: string; description?: string; image?: File }): Promise<BracketItem>
+addItem(bracketId: string, input: { title: string; description?: string; image?: File; id?: string }): Promise<BracketItem>
+  // `id`: a UUID chosen by the caller. Repeating it returns the saved item unchanged, so a retry never adds a second one.
+  // Used by another bracket: ServiceError{code:"ITEM_ID_CONFLICT", status:409}. NOT_DRAFT is also 409, so check `code`.
 updateItem(bracketId: string, itemId: string, input: { title: string; description?: string; image?: File }): Promise<BracketItem>
 removeItem(bracketId: string, itemId: string): Promise<void>
 updateRoundDuration(bracketId: string, input: { defaultRoundDurationMinutes: number; overrides: Record<number, number> }): Promise<Bracket>

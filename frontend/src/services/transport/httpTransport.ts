@@ -1,4 +1,4 @@
-import { ServiceError, GENERIC_ERROR_MESSAGE } from "../serviceError";
+import { ServiceError, GENERIC_ERROR_MESSAGE } from "../serviceError.ts";
 import type { ApiTransport, CallerResolver } from "./types";
 import type {
   Bracket,
@@ -61,6 +61,8 @@ export function createHttpTransport(baseUrl: string, getCaller: CallerResolver):
           : GENERIC_ERROR_MESSAGE;
       throw new ServiceError(code, message, response.status);
     }
+    // The reply was cut off. The backend may still have done what was asked.
+    if (payload === null) throw new ServiceError("NETWORK", GENERIC_ERROR_MESSAGE, 0);
     return payload as T;
   }
 
@@ -78,11 +80,11 @@ export function createHttpTransport(baseUrl: string, getCaller: CallerResolver):
       request<Bracket>("/brackets", { method: "POST", json: input }),
     getBracket: (bracketId) => request<BracketDetail>(`/brackets/${bracketId}`),
     listItems: (bracketId) => request<BracketItem[]>(`/brackets/${bracketId}/items`),
-    addItem: (bracketId, input) =>
-      request<BracketItem>(`/brackets/${bracketId}/items`, {
-        method: "POST",
-        form: itemForm(input),
-      }),
+    addItem: (bracketId, input) => {
+      const form = itemForm(input);
+      if (input.id !== undefined) form.set("id", input.id);
+      return request<BracketItem>(`/brackets/${bracketId}/items`, { method: "POST", form });
+    },
     updateItem: (bracketId, itemId, input) =>
       request<BracketItem>(`/brackets/${bracketId}/items/${itemId}`, {
         method: "PATCH",

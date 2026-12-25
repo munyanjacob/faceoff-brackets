@@ -20,6 +20,7 @@ import { ServiceError, GENERIC_ERROR_MESSAGE } from "../serviceError";
 import { roundLabel, totalRoundsFor } from "@/lib/bracket-logic";
 import type { ApiTransport, CallerResolver } from "./types";
 import type {
+  AddItemInput,
   Bracket,
   BracketDetail,
   BracketItem,
@@ -160,6 +161,14 @@ function validateItemInput(input: UpsertItemInput) {
   }
 }
 
+/** The ID sent for a new item, or undefined if there is none. */
+function validateNewItemId({ id }: AddItemInput): string | undefined {
+  if (id !== undefined && !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) {
+    fail("VALIDATION_ERROR", "ID must be a valid UUID.", 400);
+  }
+  return id?.toLowerCase();
+}
+
 async function readImage(image: File | undefined): Promise<string | null> {
   if (!image || image.size === 0) return null;
   return await new Promise<string | null>((resolve) => {
@@ -245,14 +254,24 @@ export function createMockTransport(getCaller: CallerResolver): ApiTransport {
       });
     },
 
-    async addItem(bracketId: string, input: UpsertItemInput): Promise<BracketItem> {
+    async addItem(bracketId: string, input: AddItemInput): Promise<BracketItem> {
       const caller = await requireCaller(getCaller);
       validateItemInput(input);
+      const id = validateNewItemId(input);
       const imageUrl = await readImage(input.image);
       return withSweep((db) => {
         ownedDraft(db, bracketId, caller.userId);
+        const saved = db.items.find((i) => i.id === id);
+        if (saved?.bracketId === bracketId) return saved;
+        if (saved) {
+          fail(
+            "ITEM_ID_CONFLICT",
+            "This contender's ID is already in use. Add it again as a new contender.",
+            409,
+          );
+        }
         const created: BracketItem = {
-          id: uid(),
+          id: id ?? uid(),
           bracketId,
           title: input.title.trim(),
           description: input.description?.trim() ? input.description.trim() : null,

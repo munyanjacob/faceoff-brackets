@@ -4,6 +4,7 @@
  * against localStorage.
  */
 
+import { newUuid } from "@/lib/uuid";
 import type { Bracket, BracketItem, MatchupStatus, RoundStatus } from "../types";
 import { seed } from "./mockSeed";
 
@@ -51,10 +52,7 @@ export interface Db {
 const DB_KEY = "bracket-arena-db-v1";
 const ANON_KEY = "bracket-arena-voter-id";
 
-export const uid = () =>
-  typeof crypto !== "undefined" && "randomUUID" in crypto
-    ? crypto.randomUUID()
-    : Math.random().toString(36).slice(2) + Date.now().toString(36);
+export const uid = newUuid;
 
 export const nowIso = () => new Date().toISOString();
 export const plusMinutes = (from: Date, minutes: number) =>
