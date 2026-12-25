@@ -244,15 +244,22 @@ The completed bracket should visually show the tournament path and champion.
 
 Example:
 
-Round 1          Semifinal          Final
+```text
+Round 1     Semifinal       Final       Semifinal     Round 1
 
-A ─────┐
-       ├─ A ─────┐
-B ─────┘         │
-                 ├─ A ───── Champion
-C ─────┐         │
-       ├─ C ─────┘
-D ─────┘
+A ─────┐                                            ┌───── E
+       ├───── A ─────┐               ┌───── E ──────┤
+B ─────┘             │               │              └───── F
+                     ├──── A / E ────┤
+C ─────┐             │               │              ┌───── G
+       ├───── C ─────┘               └───── G ──────┤
+D ─────┘                                            └───── H
+```
+
+The bracket is two-sided: the first half of the contenders starts on the
+left, the second half on the right, and the two sides meet at the final in
+the middle. The champion is shown above the bracket. Narrow screens list the
+rounds one below another instead.
 
 Completed matchups should identify:
 
