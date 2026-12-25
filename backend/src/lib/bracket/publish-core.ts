@@ -1,6 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { buildRoundOnePlan } from "@/lib/bracket/build-round-one";
+import { inBracketTurn } from "@/lib/bracket/change-line";
 import { parseStoredRoundDurationOverrides } from "@/app/dashboard/brackets/[id]/edit/round-duration";
 
 /**
@@ -45,6 +46,10 @@ export type PublishBracketOutcome =
  * #99). Publishing and every contender change go through this, so they wait
  * for each other instead of acting on a status that is about to change.
  *
+ * On this server, all but two of them wait in `./change-line.ts`, before asking
+ * for a database connection. The lock is for those two and for changes on other
+ * servers. Throws if the line is full or the wait too long (issue #124).
+ *
  * Read anything the change depends on through `tx`, inside `run`: each
  * statement then sees what the previous lock holder committed. Keep `run`
  * short, with no uploads or other network calls. The lock ends with the
@@ -54,19 +59,21 @@ export async function withLockedDraft<T>(
   bracketId: string,
   run: (tx: Prisma.TransactionClient) => Promise<T>
 ): Promise<T | { kind: "notDraft" }> {
-  return prisma.$transaction(
-    async (tx) => {
-      const [locked] = await tx.$queryRaw<{ status: string }[]>`
-        SELECT status::text AS status FROM public.brackets
-        WHERE id = ${bracketId} FOR UPDATE`;
-      if (locked?.status !== "DRAFT") {
-        return { kind: "notDraft" as const };
-      }
-      return run(tx);
-    },
-    // Longer than Prisma's defaults (2s and 5s), because the time spent
-    // waiting for other changes to the same bracket counts too.
-    { maxWait: 10_000, timeout: 15_000 }
+  return inBracketTurn(bracketId, () =>
+    prisma.$transaction(
+      async (tx) => {
+        const [locked] = await tx.$queryRaw<{ status: string }[]>`
+          SELECT status::text AS status FROM public.brackets
+          WHERE id = ${bracketId} FOR UPDATE`;
+        if (locked?.status !== "DRAFT") {
+          return { kind: "notDraft" as const };
+        }
+        return run(tx);
+      },
+      // Longer than Prisma's defaults (2s and 5s), because the time spent
+      // waiting for a connection or for the lock counts too.
+      { maxWait: 10_000, timeout: 15_000 }
+    )
   );
 }
 

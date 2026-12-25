@@ -16,6 +16,9 @@ export const Route = createFileRoute("/brackets/$bracketId/matchups/$matchupId/r
       description: "See who advanced, the final tally, and voter comments.",
     }),
   }),
+  // Start afresh on another matchup, so that "Comment removed." isn't announced
+  // there, not even when the removal finishes after leaving.
+  remountDeps: ({ params }) => params,
   component: ResultPage,
 });
 
