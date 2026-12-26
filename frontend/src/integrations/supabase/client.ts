@@ -1,6 +1,12 @@
 import { createClient } from "@supabase/supabase-js";
-import { isRenewal, renewalAnswer, requestLimit, unneededRenewal } from "@/lib/signInRenewal";
-import type { SignInStore } from "@/lib/storedSignIn";
+import {
+  isRenewal,
+  rejectedAccount,
+  renewalAnswer,
+  requestLimit,
+  unneededRenewal,
+} from "@/lib/signInRenewal";
+import { noteRejection, type SignInStore } from "@/lib/storedSignIn";
 import type { Database } from "./types";
 
 function isNewSupabaseApiKey(value: string): boolean {
@@ -37,7 +43,10 @@ function createSupabaseFetch(supabaseKey: string, storedSignIn: () => string | n
       headers,
       ...(limit !== undefined && { signal: AbortSignal.timeout(limit) }),
     });
-    return isRenewal(url) ? renewalAnswer(response, storedSignIn(), Date.now()) : response;
+    if (!isRenewal(url)) return response;
+    const rejected = await rejectedAccount(response, init?.body, storedSignIn());
+    if (rejected !== null) noteRejection(rejected);
+    return renewalAnswer(response, storedSignIn(), Date.now());
   };
 }
 
@@ -103,6 +112,9 @@ export const signInStore: SignInStore = {
   remove() {
     const url = supabaseUrl();
     if (url) browserStorage()?.removeItem(storageKeyFor(url));
+  },
+  arriving() {
+    return typeof window !== "undefined" && /[#&]access_token=/.test(window.location.hash);
   },
   announce(event, session) {
     const url = supabaseUrl();

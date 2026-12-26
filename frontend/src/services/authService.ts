@@ -2,14 +2,15 @@ import type { Session, User } from "@supabase/supabase-js";
 import { signInStore, supabase } from "@/integrations/supabase/client";
 import { accountChangeListener } from "@/lib/accountChange";
 import { confirmationAddress } from "@/lib/returnPage";
+import { hasSignupReason, meansWrongCredentials } from "@/lib/signInCheck";
+import { storedAccount } from "@/lib/signInRenewal";
 import {
-  hasSignupReason,
-  meansNotSignedIn,
-  meansWrongCredentials,
-  SIGN_IN_UNCHECKED,
-  SIGN_IN_UNCHECKED_MESSAGE,
-} from "@/lib/signInCheck";
-import { currentSession, endSession, hasSignIn } from "@/lib/storedSignIn";
+  checkedUser,
+  currentSession,
+  endSession,
+  hasSignIn,
+  holdAccount,
+} from "@/lib/storedSignIn";
 import { ServiceError, toServiceError } from "./serviceError";
 
 /** An answer that the next check returns without asking again. */
@@ -72,24 +73,31 @@ export const authService = {
     if (knownAnswer) {
       const { user } = knownAnswer;
       knownAnswer = null;
-      return user;
+      // Not if someone has signed out or in since it was given.
+      if (storedAccount(signInStore.read()) === (user?.id ?? null)) return user;
     }
-    const { data, error } = await supabase.auth
-      .getUser()
-      .catch((thrown: unknown) => ({ data: { user: null }, error: thrown }));
-    if (data.user) return data.user;
-    if (!meansNotSignedIn(error)) {
-      throw new ServiceError(SIGN_IN_UNCHECKED, SIGN_IN_UNCHECKED_MESSAGE, 0);
-    }
-    // The client can keep a rejected sign-in stored. The sign-in page waits for
-    // one to appear, so it has to be gone from this browser first.
-    if (await authService.getSession()) await supabase.auth.signOut({ scope: "local" });
-    return null;
+    return checkedUser(supabase.auth, signInStore);
   },
 
-  /** Makes the next check, right after this one, return the same answer. */
-  reuseAnswer(user: User | null): void {
+  /**
+   * Makes a check during `reload` return this answer, so that the provider isn't
+   * asked twice. The answer is dropped afterwards, used or not.
+   */
+  async withAnswer(user: User | null, reload: () => Promise<void>): Promise<void> {
     knownAnswer = { user };
+    try {
+      await reload();
+    } finally {
+      knownAnswer = null;
+    }
+  },
+
+  /**
+   * For an action that sends one request after another. Returns a check to run
+   * before each further one, which throws if the account has changed meanwhile.
+   */
+  holdAccount(): () => void {
+    return holdAccount(signInStore);
   },
 
   /**
@@ -102,7 +110,8 @@ export const authService = {
 
   /**
    * The sign-in to send with a request, renewed if needed; null means that
-   * nobody is signed in. Throws a `SIGN_IN_UNCHECKED` error if it can't be renewed.
+   * nobody is signed in. Throws a `SIGN_IN_UNCHECKED` error if the request must
+   * not be sent: the sign-in can't be renewed, or the account has changed.
    */
   async getSession(): Promise<Session | null> {
     return currentSession(supabase.auth, signInStore);

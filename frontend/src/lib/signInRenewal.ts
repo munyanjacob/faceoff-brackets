@@ -59,6 +59,25 @@ export function unneededRenewal(
   return new Response("The sign-in to renew is no longer stored", { status });
 }
 
+/** The account whose sign-in is stored, or null. */
+export function storedAccount(stored: string | null): string | null {
+  try {
+    return JSON.parse(stored ?? "").user?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The account whose stored sign-in an answer to a renewal rejects, or null. */
+export async function rejectedAccount(
+  response: Response,
+  body: unknown,
+  stored: string | null,
+): Promise<string | null> {
+  if (response.ok || stored === null || refreshToken(stored) !== refreshToken(body)) return null;
+  return (await isDecision(response)) ? storedAccount(stored) : null;
+}
+
 /** Whether an answer renews the sign-in or says that it is no longer valid. */
 async function isDecision(response: Response): Promise<boolean> {
   if (!response.ok && !isFinal(response.status)) return false;

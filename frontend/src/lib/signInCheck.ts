@@ -13,9 +13,12 @@ function isClientError(status: unknown): boolean {
   return typeof status === "number" && status >= 400 && status < 500;
 }
 
-/** 408 and 429 only say that the same request should be sent again later. */
+/**
+ * 408 and 429 only say that the same request should be sent again later, and 409
+ * that renewals of the same sign-in collided. None of them is about the sign-in.
+ */
 export function isFinal(status: unknown): boolean {
-  return isClientError(status) && status !== 408 && status !== 429;
+  return isClientError(status) && status !== 408 && status !== 409 && status !== 429;
 }
 
 /** A weak password is the one rejection that has an error type of its own. */

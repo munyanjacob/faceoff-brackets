@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { bracketService, toServiceError, type BracketItem } from "@/services";
+import { authService, bracketService, toServiceError, type BracketItem } from "@/services";
 import { queryKeys } from "@/lib/queryKeys";
 import { ContenderQueue, withSaved } from "./contenderQueue";
 
@@ -25,6 +25,8 @@ export function useContenderQueue(bracketId: string) {
           void queryClient.invalidateQueries({ queryKey: queryKeys.bracket(bracketId) });
         },
         describeError: (error) => toServiceError(error).message,
+        // Nothing still waiting is sent for someone who signs in later.
+        claim: () => authService.holdAccount(),
       }),
   );
 

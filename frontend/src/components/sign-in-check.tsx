@@ -48,8 +48,7 @@ export function SignInCheck({ error }: { error?: unknown }) {
       // Opens the page, or the sign-in page. Not if the creator has left meanwhile.
       if (shown.current) {
         // The router checks too. If that failed, keyboard users would lose their place.
-        authService.reuseAnswer(user);
-        await router.invalidate();
+        await authService.withAnswer(user, () => router.invalidate());
       }
     } catch {
       await minimum;

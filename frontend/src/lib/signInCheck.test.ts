@@ -49,7 +49,7 @@ for (const status of [400, 401, 403, 404, 422, 499]) {
   });
 }
 
-for (const status of [408, 429]) {
+for (const status of [408, 409, 429]) {
   test(`${status}: couldn't check, but signing up shows the reason`, () => {
     assert.equal(meansNotSignedIn(api(status)), false);
     assert.equal(meansWrongCredentials(api(status)), false);

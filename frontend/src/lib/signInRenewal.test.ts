@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createClient } from "@supabase/supabase-js";
 import { meansNotSignedIn } from "./signInCheck.ts";
-import { isRenewal, renewalAnswer, requestLimit, unneededRenewal } from "./signInRenewal.ts";
+import {
+  isRenewal,
+  rejectedAccount,
+  renewalAnswer,
+  requestLimit,
+  storedAccount,
+  unneededRenewal,
+} from "./signInRenewal.ts";
 
 const NOW = Date.UTC(2026, 0, 1);
 const json = (status: number) => Response.json({ msg: "reason" }, { status });
@@ -29,6 +36,8 @@ test("only a renewal is one", () => {
 const UNDECIDED: [string, () => Response][] = [
   ["429", () => json(429)],
   ["408", () => json(408)],
+  ["409", () => json(409)],
+  ["409 that isn't JSON", () => html(409)],
   ["507", () => json(507)],
   ["500", () => json(500)],
   ["403 that isn't JSON", () => html(403)],
@@ -160,4 +169,24 @@ test("only renewing and signing out have a time limit", () => {
   assert.ok(requestLimit(url + "logout?scope=global"));
   assert.equal(requestLimit(url + "token?grant_type=password"), undefined);
   assert.equal(requestLimit(url + "user"), undefined);
+});
+
+test("the stored account is that of the sign-in's user", () => {
+  assert.equal(storedAccount(EXPIRED), "u");
+  for (const stored of [null, "", "x", "null", "{}"]) assert.equal(storedAccount(stored), null);
+});
+
+test("a rejection counts against the account whose sign-in was sent", async () => {
+  assert.equal(await rejectedAccount(json(400), body("old"), EXPIRED), "u");
+  // It says nothing about a sign-in that has replaced the one sent, or that is gone.
+  assert.equal(await rejectedAccount(json(400), body("other"), EXPIRED), null);
+  assert.equal(await rejectedAccount(json(400), body("old"), null), null);
+});
+
+test("an answer that neither renews nor rejects the sign-in isn't a rejection", async () => {
+  for (const [, answer] of UNDECIDED) {
+    assert.equal(await rejectedAccount(answer(), body("old"), EXPIRED), null);
+  }
+  const renewed = new Response(session(3600));
+  assert.equal(await rejectedAccount(renewed, body("old"), EXPIRED), null);
 });
