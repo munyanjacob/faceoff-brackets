@@ -42,6 +42,36 @@ flowchart LR
 - QA does not fix the code, only outputs PASS or FAIL
 - The orchestrator closes the issue only after QA outputs PASS
 
+## Labels
+
+Every issue and pull request gets exactly one type label when it is created:
+
+| Label | Use it for |
+|---|---|
+| `bug` | Something works wrongly (a bugfix) |
+| `enhancement` | A new feature, or a change to how one works |
+| `code-quality` | Cleaner code, with no change for users |
+| `documentation` | Only documents change |
+| `maintenance` | Dependencies, build, CI, hosting or tests, with no change for users |
+
+Add `optional` as well if the work is not really required. That means the app
+works properly without it: polish, or a rare case that does no harm. Work is
+never `optional` if skipping it risks lost data, wrong votes, someone's
+privacy, security, or an outage.
+
+- Whoever files an issue sets its labels. The PM checks them when grooming,
+  and says in the issue why it is optional.
+- A pull request gets the same type as its issue, and `optional` only if every
+  issue it closes is optional. If the types differ, use the one that matters
+  most to users.
+- Required issues come first. Ask the project owner before building an
+  optional one.
+
+For example: `gh issue create --label bug --label optional` or
+`gh pr create --label enhancement`. Other labels, such as `accessibility`, can
+be added too. `integration` and `post-mvp` are from earlier phases and are not
+used for new work.
+
 ## Why it is set up this way
 
 - **The agent that writes the code never approves it.** QA starts from the

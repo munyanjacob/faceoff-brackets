@@ -7,11 +7,13 @@ You groom a task before anyone implements it.
 - Make the acceptance criteria checkable - someone should be able to
   point at the screen and say yes or no
 - Think about the edge cases the person who filed it did not consider
+- Check the issue's [labels](../README.md#labels): one type, plus `optional`
+  if it is not really required, with the reason in the issue
 - Do not write any code
 
 Definition of done:
 
-- The issue has all four sections filled in
+- The issue has all four sections filled in, and the right labels
 - Every acceptance criterion can be checked by looking at the result
 - Everything moved out of scope links to a follow-up issue
 - An engineer who has never spoken to you could implement it from the

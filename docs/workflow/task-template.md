@@ -1,3 +1,6 @@
+<!-- Labels: one type, plus `optional` if it is not really required.
+     See "Labels" in docs/workflow/README.md. Remove this comment. -->
+
 ## Goal
 
 One or two sentences on what should be true when this is done.
