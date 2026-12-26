@@ -1,4 +1,5 @@
 import { toServiceError } from "../services/serviceError.ts";
+import { SIGN_IN_UNCHECKED } from "./signInCheck.ts";
 
 const AUTOMATIC_RETRIES = 3;
 
@@ -6,10 +7,13 @@ const OFFLINE_MESSAGE = "You're offline. This page will load once you're connect
 
 /**
  * React Query's `retry` rule for the whole app: failed requests are retried,
- * unless the server has answered that what was asked for doesn't exist.
+ * unless the server has answered that what was asked for doesn't exist, or the
+ * sign-in couldn't be checked. Supabase's client has then already tried for a
+ * while, and gives the same answer for up to a minute.
  */
 export function shouldRetryRequest(failureCount: number, error: unknown): boolean {
-  return toServiceError(error).status !== 404 && failureCount < AUTOMATIC_RETRIES;
+  const { code, status } = toServiceError(error);
+  return status !== 404 && code !== SIGN_IN_UNCHECKED && failureCount < AUTOMATIC_RETRIES;
 }
 
 /** The parts of a `useQuery` result that decide what a page shows without its data. */

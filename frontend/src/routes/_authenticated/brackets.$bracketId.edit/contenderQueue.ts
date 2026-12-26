@@ -22,6 +22,11 @@ interface QueueOptions<Saved> {
    */
   onSettled: () => void;
   describeError: (error: unknown) => string;
+  /**
+   * Called when contenders are added or retried. The check it returns runs before
+   * each of them is sent, and throws if it must not be.
+   */
+  claim?: () => () => void;
 }
 
 /**
@@ -49,6 +54,8 @@ export class ContenderQueue<Saved> {
   private entries: readonly QueueEntry[] = [];
   private readonly listeners = new Set<() => void>();
   private readonly options: QueueOptions<Saved>;
+  /** The check for each entry, by its ID. */
+  private readonly checks = new Map<string, () => void>();
   private running = false;
   private stopped = false;
 
@@ -67,6 +74,7 @@ export class ContenderQueue<Saved> {
     const added = contenders.map((contender): QueueEntry => {
       return { id: newUuid(), contender, status: "waiting", reason: null };
     });
+    this.claim(added);
     this.update([...this.entries, ...added]);
     void this.run();
   }
@@ -76,6 +84,7 @@ export class ContenderQueue<Saved> {
     const retrying = this.entries.filter(
       (entry) => entry.status === "failed" && (id === undefined || entry.id === id),
     );
+    this.claim(retrying);
     this.update([
       ...this.entries.filter((entry) => !retrying.includes(entry)),
       ...retrying.map((entry): QueueEntry => ({ ...entry, status: "waiting", reason: null })),
@@ -125,6 +134,7 @@ export class ContenderQueue<Saved> {
 
       let saved: Saved;
       try {
+        this.checks.get(next.id)?.();
         saved = await this.options.save(next.contender, next.id);
       } catch (error) {
         this.replace(next.id, {
@@ -140,6 +150,11 @@ export class ContenderQueue<Saved> {
     }
     this.running = false;
     if (attempted) this.options.onSettled();
+  }
+
+  private claim(entries: readonly QueueEntry[]): void {
+    const check = this.options.claim?.();
+    if (check) for (const entry of entries) this.checks.set(entry.id, check);
   }
 
   /** Returns whether there was anything to drop. */

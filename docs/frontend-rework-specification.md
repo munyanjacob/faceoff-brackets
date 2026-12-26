@@ -211,8 +211,8 @@ For the frontend agent designing the new UI. Each entry: current route, who can 
 | `/dashboard/brackets/new` | signed-in | `bracketService.create()` | One form: title, description, visibility, voting requirement. |
 | `/dashboard/brackets/:id/edit` | signed-in creator, owner only | `bracketService.get()`, `.listItems()`, `.updateRoundDuration()`, `.updateSchedule()`, `.addItem/.updateItem/.removeItem()`, `.publish()` | The "everything" screen: item CRUD w/ image upload, round-duration config (only while ≥2 items exist do overrides make sense — but is enterable regardless), scheduled-start toggle, a read-only "preview structure" (bye/pairing preview, computed live from current items), and the publish action (only offered once ≥2 items exist). All controls disabled/hidden once not `DRAFT`. |
 | `/brackets/:id` | anyone (public link) | `votingService.getVotableMatchups()` | Not a real page in the new design necessarily — today it's a redirect hub: 0 votable matchups shows a status message, exactly 1 auto-navigates to the matchup page, >1 shows a plain list of links. The frontend can collapse this into client-side routing logic rather than a distinct screen. |
-| `/brackets/:id/matchups/:matchupId` | anyone | `votingService.getMatchup()`, `votingService.castVote()`; to check for the creator and remove comments, `bracketService.get()`, `.removeComment()` | The actual voting screen — two items side by side, a live countdown, an optional comment field, one **Vote** button, and (only once you've voted) both items' vote counts. Choosing an item only selects it; pressing **Vote** casts the vote with any comment. An unsent selection and comment are kept when a tie-breaker starts; the form starts empty only if the page was showing the visitor's vote. Below that, the comments left so far are listed per item, newest first, without the voters' names; they are visible to everyone while the matchup is open, before voting and without signing in. The bracket's creator also gets a **Remove** button on each comment. This is the dominant screen of the product — per the product philosophy, voting should be the most prominent action in the whole app. |
-| `/brackets/:id/matchups/:matchupId/result` | anyone | `resultsService.getMatchupResult()`; to check for the creator and remove comments, `bracketService.get()`, `.removeComment()` | Shown once a matchup is decided: winner/loser panels with vote totals, a "decided by tie-breaker" banner when applicable, and a comment list, where the bracket's creator gets a **Remove** button on each comment. Bye matchups get a distinct "no voting took place" variant. |
+| `/brackets/:id/matchups/:matchupId` | anyone | `votingService.getMatchup()`, `votingService.castVote()`; to check for the creator and remove comments, `bracketService.isOwner()`, `.removeComment()` | The actual voting screen — two items side by side, a live countdown, an optional comment field, one **Vote** button, and (only once you've voted) both items' vote counts. Choosing an item only selects it; pressing **Vote** casts the vote with any comment. An unsent selection and comment are kept when a tie-breaker starts; the form starts empty only if the page was showing the visitor's vote. Below that, the comments left so far are listed per item, newest first, without the voters' names; they are visible to everyone while the matchup is open, before voting and without signing in. The bracket's creator also gets a **Remove** button on each comment. This is the dominant screen of the product — per the product philosophy, voting should be the most prominent action in the whole app. |
+| `/brackets/:id/matchups/:matchupId/result` | anyone | `resultsService.getMatchupResult()`; to check for the creator and remove comments, `bracketService.isOwner()`, `.removeComment()` | Shown once a matchup is decided: winner/loser panels with vote totals, a "decided by tie-breaker" banner when applicable, and a comment list, where the bracket's creator gets a **Remove** button on each comment. Bye matchups get a distinct "no voting took place" variant. |
 | `/brackets/:id/tree` | anyone | `resultsService.getBracketTree()` | Full tournament visualization across every round (including not-yet-reached rounds shown as placeholders), plus a champion banner with final tally once completed. |
 | `/discover` | anyone | `discoveryService.listPublic()` | Three fixed sections — Recent (published, not yet started), Active, Completed — public brackets only, newest-published first, no algorithmic ranking (explicitly out of scope per the product doc). |
 
@@ -228,10 +228,33 @@ What the frontend's `authService` (§7.1) must still replicate, because it's gen
 
 | Case | Current behavior | Where it must move |
 |---|---|---|
-| Login failure (any reason) | Always the generic `Incorrect email or password.` — never Supabase's raw error, to avoid confirming an email is registered. | `authService.login()` catches any Supabase error and returns this fixed string. |
+| Login, rejected by Supabase (any reason) | Always the generic `Incorrect email or password.` — never Supabase's raw error, to avoid confirming an email is registered. | `authService.login()` returns this fixed string for any final rejection. |
+| Login or signup, not decided by Supabase (it can't be reached or has a server error; for login also "too many requests" or 409) | `Something went wrong. Please try again.` This doesn't reveal whether an email is registered either. | `authService.login()` and `authService.signup()`. |
 | Signup, email already registered+confirmed | Supabase's `signUp()` doesn't error for this — it returns a user with `identities: []`. Detected explicitly and turned into `This email is already registered. Try logging in instead.` | `authService.signup()` must inspect `data.user.identities.length === 0` itself. |
 | Signup, genuine new account | `Check your email to confirm your account before logging in.` | Same. If email confirmation is turned off, `signUp()` returns a session and there is no message. |
 | Signup, Supabase-side rejection (e.g. weak password) | Supabase's raw `error.message` is shown as-is (this is the one path that *isn't* genericized). | Same passthrough. |
+
+**Checking the sign-in before a signed-in page.** Before opening `/dashboard`, `/brackets/new` or `/brackets/{id}/edit`, the frontend asks Supabase whether the stored sign-in is valid (`authService.checkSignIn()`). There are two ways this can go wrong:
+
+- **Not signed in.** No sign-in is stored, or Supabase answers that it is no longer valid: `AuthSessionMissingError`, or an `AuthApiError` with a 4xx status other than 408, 409 and 429. A rejected sign-in is removed from this browser, and the sign-in page opens. A sign-in that has replaced it meanwhile, for example from another tab, is kept and checked instead.
+- **Couldn't check.** Any other error, for example because Supabase can't be reached, has a server error, answers "too many requests" or answers 409 (two renewals of the same sign-in collided). The stored sign-in stays, and so does the address. The page shows `We couldn't check whether you're signed in. Please try again.` with a **Try again** button. If the browser is offline, it shows the usual offline message instead, and checks again by itself once the connection is back.
+
+`meansNotSignedIn()` in `frontend/src/lib/signInCheck.ts` tells the two apart. If another tab has renewed the sign-in first, the frontend asks again instead of showing the message. See `checkedUser()` in `frontend/src/lib/storedSignIn.ts`.
+
+**Renewing an expired sign-in.** When this fails, Supabase's client deletes the stored sign-in and sends `SIGNED_OUT` to every tab, unless the status is one that it treats as temporary. 408, 409, 429 and 507, for example, are not. `renewalAnswer()` in `frontend/src/lib/signInRenewal.ts` therefore turns every answer into a 503 that neither contains a new sign-in nor rejects the old one. A rejection is JSON with a 4xx status other than 408, 409 and 429. While the old sign-in can still be used, answers are not changed, because the client then keeps using that one.
+
+If the stored sign-in was due for renewal, Supabase's client retries for up to about 30 seconds, and then reuses a failed answer for up to a minute. **Try again** can show the message again during that time. A renewal that gets no answer is given up after 15 seconds, which counts as a failed try.
+
+**While an expired sign-in can't be renewed.** The person isn't treated as signed out, because the sign-in is still stored and may work again later:
+
+- **Requests that need the sign-in wait for the renewal.** If it fails, nothing is sent, and the service function throws `SIGN_IN_UNCHECKED` with the message above. The pages show it where they show other errors, and what was entered stays. These requests are everything in `bracketService` except `get()`, and `getMatchup()` and `castVote()` in `votingService`. A vote is therefore never stored for the browser instead of the account while the sign-in may still be valid.
+- **Requests for what everyone sees don't wait** and are sent without the sign-in: `bracketService.get()`, `votingService.getVotableMatchups()`, `resultsService` and `discoveryService`.
+- **The site header** shows **My brackets** and **Sign out** as long as a sign-in is stored, also before it has been checked. It shows **Sign in** once Supabase has rejected the sign-in, or after signing out in any tab.
+- **The sign-in page** shows the form, and only moves on once a sign-in has been checked or someone signs in.
+
+**A request is only sent for the account that made it.** While it waits for the sign-in, someone can sign out or in, also in another tab. If the account is then no longer the same, including someone signing in where nobody was, nothing is sent and the service function throws `SIGN_IN_UNCHECKED`. A renewal of the same account's sign-in changes nothing. An action with several requests (saving the timing, publishing, and adding several contenders) checks this before each of them. A request already sent is not recalled. Two cases differ: once Supabase has rejected the sign-in, a request is sent without it, and on opening a confirmation link, requests are for the account that the link signs in.
+
+**Signing out.** **Sign out** waits up to 2 seconds for a renewal, if one is needed, and up to 2 seconds for Supabase to end the sign-in. This normally signs the account out on its other devices too. If the renewal fails or takes longer, the app removes the stored sign-in itself and sends `SIGNED_OUT` to every tab, because Supabase's client would keep it. Other devices then stay signed in. A renewal that finishes later doesn't bring the sign-in back, and a request that was still waiting for it in that tab isn't sent, also if the same account has signed in again. See `frontend/src/lib/storedSignIn.ts`.
 
 **Return page after signing in.** A visitor who signs in or creates an account from a bracket's public pages goes back to the page they came from. **Sign in** in the site header and on the voting page put that page in the sign-in page's address, as `/auth?returnTo=/brackets/{id}/matchups/{matchupId}`. Without a return page, signing in leads to `/dashboard`.
 
@@ -286,17 +309,22 @@ One module per resource area. Every function's request/response shape is exactly
 ### 7.1 `authService` (wraps Supabase directly — see §6)
 ```ts
 signup(email: string, password: string, returnTo?: string): Promise<{ message: string | null }>  // returnTo: see §6; no message if already signed in
-login(email: string, password: string): Promise<{ session: Session }>  // throws ServiceError{code:"INVALID_CREDENTIALS"} on any failure
-logout(): Promise<void>
-getSession(): Promise<Session | null>
-onAuthStateChange(cb: (session: Session | null) => void): Unsubscribe
+login(email: string, password: string): Promise<{ session: Session }>  // throws ServiceError{code:"INVALID_CREDENTIALS"} if Supabase rejects it, or the generic {code:"UNEXPECTED"} if Supabase can't decide
+checkSignIn(): Promise<User | null>  // null: not signed in; throws ServiceError{code:"SIGN_IN_UNCHECKED", status:0} if it couldn't be checked (see §6)
+logout(): Promise<void>  // always signs out of this browser, within a few seconds (see §6)
+withAnswer(user: User | null, reload: () => Promise<void>): Promise<void>  // a check during reload returns this answer; dropped afterwards, used or not
+holdAccount(): () => void  // returns a check that throws SIGN_IN_UNCHECKED once the account has changed
+getSession(): Promise<Session | null>  // renewed if needed; null: not signed in; throws ServiceError{code:"SIGN_IN_UNCHECKED", status:0} if it couldn't be renewed or the account has changed (see §6)
+hasStoredSignIn(): boolean  // whether a sign-in is stored in this browser, checked or not
+onAuthStateChange(cb: (session: Session | null, signedIn: boolean) => void): Unsubscribe  // signedIn: also true while the stored sign-in can't be renewed
 ```
 
-### 7.2 `bracketService` (creator-owned resource management — all require an authenticated session)
+### 7.2 `bracketService` (creator-owned resource management — all except `get` require an authenticated session)
 ```ts
 listMine(): Promise<BracketWithRounds[]>
 create(input: { title: string; description?: string; visibility: Visibility; votingRequirement: VotingRequirement }): Promise<Bracket>
-get(bracketId: string): Promise<BracketDetail>              // works for anyone; richer fields if caller is the owner — see openapi.yaml
+get(bracketId: string): Promise<BracketDetail>              // as anyone sees it: sent without the sign-in, so viewerIsOwner is always false
+isOwner(bracketId: string): Promise<boolean>                  // the same request with the sign-in
 listItems(bracketId: string): Promise<BracketItem[]>          // owner-only
 addItem(bracketId: string, input: { title: string; description?: string; image?: File; id?: string }): Promise<BracketItem>
   // `id`: a UUID chosen by the caller. Repeating it returns the saved item unchanged, so a retry never adds a second one.
@@ -309,12 +337,14 @@ publish(bracketId: string): Promise<Bracket>
 removeComment(bracketId: string, matchupId: string, commentId: string): Promise<void>  // owner-only; the vote still counts
 ```
 
-### 7.3 `votingService` (public — no auth required, but sends the auth header when present so signed-in voters are recognized)
+### 7.3 `votingService` (public — no auth required, but `getMatchup` and `castVote` send the auth header when present so signed-in voters are recognized)
 ```ts
 getVotableMatchups(bracketId: string): Promise<VotableMatchupsResponse>   // discriminated union: {kind:"message", message} | {kind:"matchups", matchups: MatchupSummary[]}
 getMatchup(bracketId: string, matchupId: string): Promise<MatchupVotingView>
 castVote(matchupId: string, input: { itemId: string; comment?: string }): Promise<{ votedItemId: string; alreadyVoted: boolean }>
 ```
+
+`getMatchup` and `castVote` first wait for the sign-in, if one is stored. If it can't be renewed, they throw `ServiceError{code:"SIGN_IN_UNCHECKED", status:0}` without sending anything, as they do if the account changes while they wait (see §6). `getVotableMatchups` never waits for it.
 
 Error → code mapping `castVote` (and the UI) must branch on:
 
@@ -328,6 +358,7 @@ Error → code mapping `castVote` (and the UI) must branch on:
 | 429 | `RATE_LIMITED` | >20 votes/10min for this identity |
 | 400 | `COMMENT_TOO_LONG` | comment over 500 chars |
 | 500 | `UNEXPECTED` | anything else |
+| 0 | `SIGN_IN_UNCHECKED` | the stored sign-in couldn't be checked, or the account changed while waiting for it; no vote was sent |
 | 200 | — | success, including the "you already voted" non-error case (`alreadyVoted: true`) |
 
 ### 7.4 `resultsService` (public)

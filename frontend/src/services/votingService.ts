@@ -6,7 +6,7 @@ import type {
   VotableMatchupsResponse,
 } from "./types";
 
-/** Public voting surface. Auth is sent when present so voters are recognized. */
+/** Public voting surface. A matchup and a vote carry the sign-in, if any, so voters are recognized. */
 export const votingService = {
   getVotableMatchups: (bracketId: string): Promise<VotableMatchupsResponse> =>
     transport.getVotableMatchups(bracketId),

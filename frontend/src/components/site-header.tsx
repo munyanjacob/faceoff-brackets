@@ -8,7 +8,7 @@ import { returnPage } from "@/lib/returnPage";
 import { authService } from "@/services";
 
 export function SiteHeader() {
-  const { session } = useSession();
+  const { signedIn } = useSession();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   // Where signing in leads. Pressing "Sign in" on the sign-in page doesn't change it.
@@ -58,7 +58,7 @@ export function SiteHeader() {
               Discover
             </Button>
           </Link>
-          {session ? (
+          {signedIn ? (
             <>
               <Link to="/dashboard">
                 <Button variant="ghost" size="sm">

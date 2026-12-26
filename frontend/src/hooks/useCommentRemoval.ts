@@ -20,7 +20,7 @@ export function useCommentRemoval(bracketId: string, matchupId: string) {
   const userId = session?.user.id;
   const { data: isOwner } = useQuery({
     queryKey: queryKeys.bracketOwner(bracketId, userId),
-    queryFn: async () => (await bracketService.get(bracketId)).viewerIsOwner,
+    queryFn: () => bracketService.isOwner(bracketId),
     enabled: userId !== undefined,
     // A bracket never changes hands, so only a "no" is worth asking again: the
     // server also says it when it couldn't verify the sign-in.

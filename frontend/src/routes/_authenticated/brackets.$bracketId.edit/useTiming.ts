@@ -54,7 +54,7 @@ export function useTiming(bracket: BracketDetail) {
   }, [queryClient, bracketId]);
 
   /** Saves the given timing, or throws the reason it can't be saved. */
-  async function saveTiming(timing: TimingForm) {
+  async function saveTiming(timing: TimingForm, sameAccount = authService.holdAccount()) {
     // Browsers report text that isn't a number, such as "1e", as empty. Without
     // this check the override would be cleared although it is still on screen.
     for (const input of fieldsRef.current?.querySelectorAll("input") ?? []) {
@@ -70,6 +70,7 @@ export function useTiming(bracket: BracketDetail) {
 
     const { roundDuration, schedule } = timingRequests(timing);
     await bracketService.updateRoundDuration(bracketId, roundDuration);
+    sameAccount();
     const saved = await bracketService.updateSchedule(bracketId, schedule);
 
     // Cancelled first, so a refetch already under way can't bring back the old timing.
@@ -83,7 +84,7 @@ export function useTiming(bracket: BracketDetail) {
 
   const save = useMutation({
     ...draftRequestOptions(bracketId, "save"),
-    mutationFn: saveTiming,
+    mutationFn: (timing: TimingForm) => saveTiming(timing),
     onError: (error) => refreshAfterFailure(queryClient, bracketId, toServiceError(error)),
   });
 

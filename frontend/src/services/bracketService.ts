@@ -11,11 +11,15 @@ import type {
   UpsertItemInput,
 } from "./types";
 
-/** Creator-owned bracket management. Everything here needs a session. */
+/** Creator-owned bracket management. Everything here except `get` needs a session. */
 export const bracketService = {
   listMine: (): Promise<BracketWithRounds[]> => transport.listMyBrackets(),
   create: (input: CreateBracketRequest): Promise<Bracket> => transport.createBracket(input),
+  /** The bracket as anyone sees it. Doesn't wait for the sign-in; see `isOwner`. */
   get: (bracketId: string): Promise<BracketDetail> => transport.getBracket(bracketId),
+  /** Whether the signed-in user created the bracket. */
+  isOwner: async (bracketId: string): Promise<boolean> =>
+    (await transport.getBracket(bracketId, { asCaller: true })).viewerIsOwner,
   listItems: (bracketId: string): Promise<BracketItem[]> => transport.listItems(bracketId),
   addItem: (bracketId: string, input: AddItemInput): Promise<BracketItem> =>
     transport.addItem(bracketId, input),

@@ -4,7 +4,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { LoadProblem } from "@/components/load-problem";
 import { StatusPill } from "@/components/status-pill";
-import { bracketService, toServiceError, type BracketDetail, type BracketItem } from "@/services";
+import {
+  authService,
+  bracketService,
+  toServiceError,
+  type BracketDetail,
+  type BracketItem,
+} from "@/services";
 import { addLeaveGuard } from "@/lib/leaveGuard";
 import { loadProblem, type LoadProblem as Problem } from "@/lib/loadProblem";
 import { pageMeta } from "@/lib/pageMeta";
@@ -150,7 +156,10 @@ function BracketEditor({
     // Publishing can't be undone, so it uses the timing on screen, saved or not.
     // An unchanged start is sent too: only saving checks that it is still ahead.
     mutationFn: async (form: TimingForm) => {
-      await timing.saveTiming(form);
+      // Three requests, all for the account that pressed the button.
+      const sameAccount = authService.holdAccount();
+      await timing.saveTiming(form, sameAccount);
+      sameAccount();
       return bracketService.publish(bracketId);
     },
     onError: (error) => refreshAfterFailure(queryClient, bracketId, toServiceError(error)),

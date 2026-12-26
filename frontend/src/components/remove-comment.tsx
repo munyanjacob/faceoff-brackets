@@ -2,6 +2,7 @@ import { useEffect, useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 import { focusIfLost } from "@/lib/focusIfLost";
+import { authService } from "@/services";
 
 /**
  * Moves focus off a comment that is about to disappear: to the next comment's
@@ -39,6 +40,8 @@ export function RemoveComment({
   }, [error]);
 
   async function remove() {
+    // Someone else may sign in, in another tab, while the question is open.
+    const sameAccount = authService.holdAccount();
     if (
       !window.confirm(
         "Remove this comment? It can't be restored. The vote it came with still counts.",
@@ -50,6 +53,7 @@ export function RemoveComment({
     const comment = pressed?.closest("li") ?? null;
     const section = pressed?.closest("section") ?? null;
     await run(async () => {
+      sameAccount();
       await onRemove();
       const active = document.activeElement;
       if (active === document.body || active === pressed) focusNeighbor(comment, section);

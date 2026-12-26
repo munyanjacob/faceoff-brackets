@@ -30,9 +30,9 @@ export function createHttpTransport(baseUrl: string, getCaller: CallerResolver):
 
   async function request<T>(
     path: string,
-    init: { method?: string; json?: unknown; form?: FormData } = {},
+    init: { method?: string; json?: unknown; form?: FormData; anonymous?: boolean } = {},
   ): Promise<T> {
-    const caller = await getCaller();
+    const caller = init.anonymous ? null : await getCaller();
     const headers: Record<string, string> = {};
     if (caller) headers["Authorization"] = `Bearer ${caller.accessToken}`;
     if (init.json !== undefined) headers["Content-Type"] = "application/json";
@@ -66,6 +66,12 @@ export function createHttpTransport(baseUrl: string, getCaller: CallerResolver):
     return payload as T;
   }
 
+  /**
+   * For what the API answers the same way for everyone. The sign-in isn't sent,
+   * because renewing it can take long or fail.
+   */
+  const publicRequest = <T>(path: string) => request<T>(path, { anonymous: true });
+
   function itemForm(input: UpsertItemInput): FormData {
     const form = new FormData();
     form.set("title", input.title);
@@ -78,7 +84,8 @@ export function createHttpTransport(baseUrl: string, getCaller: CallerResolver):
     listMyBrackets: () => request<BracketWithRounds[]>("/brackets/mine"),
     createBracket: (input: CreateBracketRequest) =>
       request<Bracket>("/brackets", { method: "POST", json: input }),
-    getBracket: (bracketId) => request<BracketDetail>(`/brackets/${bracketId}`),
+    getBracket: (bracketId, { asCaller } = { asCaller: false }) =>
+      request<BracketDetail>(`/brackets/${bracketId}`, { anonymous: !asCaller }),
     listItems: (bracketId) => request<BracketItem[]>(`/brackets/${bracketId}/items`),
     addItem: (bracketId, input) => {
       const form = itemForm(input);
@@ -102,14 +109,14 @@ export function createHttpTransport(baseUrl: string, getCaller: CallerResolver):
         method: "DELETE",
       }),
     getVotableMatchups: (bracketId) =>
-      request<VotableMatchupsResponse>(`/brackets/${bracketId}/matchups`),
+      publicRequest<VotableMatchupsResponse>(`/brackets/${bracketId}/matchups`),
     getMatchup: (bracketId, matchupId) =>
       request<MatchupVotingView>(`/brackets/${bracketId}/matchups/${matchupId}`),
     castVote: (matchupId, input: CastVoteRequest) =>
       request<CastVoteResponse>(`/matchups/${matchupId}/votes`, { method: "POST", json: input }),
     getMatchupResult: (bracketId, matchupId) =>
-      request<MatchupResult>(`/brackets/${bracketId}/matchups/${matchupId}/result`),
-    getBracketTree: (bracketId) => request<BracketTree>(`/brackets/${bracketId}/tree`),
-    listPublic: () => request<DiscoverResponse>("/discover"),
+      publicRequest<MatchupResult>(`/brackets/${bracketId}/matchups/${matchupId}/result`),
+    getBracketTree: (bracketId) => publicRequest<BracketTree>(`/brackets/${bracketId}/tree`),
+    listPublic: () => publicRequest<DiscoverResponse>("/discover"),
   };
 }

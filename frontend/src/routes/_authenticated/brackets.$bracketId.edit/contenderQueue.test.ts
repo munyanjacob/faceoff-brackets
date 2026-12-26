@@ -211,3 +211,37 @@ test("subscribers hear about changes until they unsubscribe", async () => {
   await requests[0]?.finish();
   assert.equal(calls, before);
 });
+
+test("a contender that may no longer be sent fails without a request", async () => {
+  let account = "a";
+  const sent: string[] = [];
+  const queue = new ContenderQueue<string>({
+    save: async (contender) => {
+      sent.push(contender.title);
+      // Someone else signs in while the first one is being sent.
+      account = "b";
+      return contender.title;
+    },
+    onSaved: () => {},
+    onSettled: () => {},
+    describeError: (error) => (error as Error).message,
+    claim: () => {
+      const claimed = account;
+      return () => {
+        if (account !== claimed) throw new Error("Another account.");
+      };
+    },
+  });
+  queue.add(named("A", "B"));
+  await tick();
+  assert.deepEqual(sent, ["A"]);
+  assert.deepEqual(
+    queue.getSnapshot().map((entry) => [entry.contender.title, entry.status, entry.reason]),
+    [["B", "failed", "Another account."]],
+  );
+
+  // Retrying is done by whoever is signed in by then.
+  queue.retry();
+  await tick();
+  assert.deepEqual(sent, ["A", "B"]);
+});
