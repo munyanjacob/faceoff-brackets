@@ -229,30 +229,32 @@ What the frontend's `authService` (§7.1) must still replicate, because it's gen
 | Case | Current behavior | Where it must move |
 |---|---|---|
 | Login, rejected by Supabase (any reason) | Always the generic `Incorrect email or password.` — never Supabase's raw error, to avoid confirming an email is registered. | `authService.login()` returns this fixed string for any final rejection. |
-| Login or signup, not decided by Supabase (it can't be reached or has a server error; for login also "too many requests") | `Something went wrong. Please try again.` This doesn't reveal whether an email is registered either. | `authService.login()` and `authService.signup()`. |
+| Login or signup, not decided by Supabase (it can't be reached or has a server error; for login also "too many requests" or 409) | `Something went wrong. Please try again.` This doesn't reveal whether an email is registered either. | `authService.login()` and `authService.signup()`. |
 | Signup, email already registered+confirmed | Supabase's `signUp()` doesn't error for this — it returns a user with `identities: []`. Detected explicitly and turned into `This email is already registered. Try logging in instead.` | `authService.signup()` must inspect `data.user.identities.length === 0` itself. |
 | Signup, genuine new account | `Check your email to confirm your account before logging in.` | Same. If email confirmation is turned off, `signUp()` returns a session and there is no message. |
 | Signup, Supabase-side rejection (e.g. weak password) | Supabase's raw `error.message` is shown as-is (this is the one path that *isn't* genericized). | Same passthrough. |
 
 **Checking the sign-in before a signed-in page.** Before opening `/dashboard`, `/brackets/new` or `/brackets/{id}/edit`, the frontend asks Supabase whether the stored sign-in is valid (`authService.checkSignIn()`). There are two ways this can go wrong:
 
-- **Not signed in.** No sign-in is stored, or Supabase answers that it is no longer valid: `AuthSessionMissingError`, or an `AuthApiError` with a 4xx status other than 408 and 429. A rejected sign-in is removed from this browser, and the sign-in page opens.
-- **Couldn't check.** Any other error, for example because Supabase can't be reached, has a server error or answers "too many requests". The stored sign-in stays, and so does the address. The page shows `We couldn't check whether you're signed in. Please try again.` with a **Try again** button. If the browser is offline, it shows the usual offline message instead, and checks again by itself once the connection is back.
+- **Not signed in.** No sign-in is stored, or Supabase answers that it is no longer valid: `AuthSessionMissingError`, or an `AuthApiError` with a 4xx status other than 408, 409 and 429. A rejected sign-in is removed from this browser, and the sign-in page opens. A sign-in that has replaced it meanwhile, for example from another tab, is kept and checked instead.
+- **Couldn't check.** Any other error, for example because Supabase can't be reached, has a server error, answers "too many requests" or answers 409 (two renewals of the same sign-in collided). The stored sign-in stays, and so does the address. The page shows `We couldn't check whether you're signed in. Please try again.` with a **Try again** button. If the browser is offline, it shows the usual offline message instead, and checks again by itself once the connection is back.
 
-`meansNotSignedIn()` in `frontend/src/lib/signInCheck.ts` tells the two apart.
+`meansNotSignedIn()` in `frontend/src/lib/signInCheck.ts` tells the two apart. If another tab has renewed the sign-in first, the frontend asks again instead of showing the message. See `checkedUser()` in `frontend/src/lib/storedSignIn.ts`.
 
-**Renewing an expired sign-in.** When this fails, Supabase's client deletes the stored sign-in and sends `SIGNED_OUT` to every tab, unless the status is one that it treats as temporary. 408, 429 and 507, for example, are not. `renewalAnswer()` in `frontend/src/lib/signInRenewal.ts` therefore turns every answer into a 503 that neither contains a new sign-in nor rejects the old one. A rejection is JSON with a 4xx status other than 408 and 429. While the old sign-in can still be used, answers are not changed, because the client then keeps using that one.
+**Renewing an expired sign-in.** When this fails, Supabase's client deletes the stored sign-in and sends `SIGNED_OUT` to every tab, unless the status is one that it treats as temporary. 408, 409, 429 and 507, for example, are not. `renewalAnswer()` in `frontend/src/lib/signInRenewal.ts` therefore turns every answer into a 503 that neither contains a new sign-in nor rejects the old one. A rejection is JSON with a 4xx status other than 408, 409 and 429. While the old sign-in can still be used, answers are not changed, because the client then keeps using that one.
 
 If the stored sign-in was due for renewal, Supabase's client retries for up to about 30 seconds, and then reuses a failed answer for up to a minute. **Try again** can show the message again during that time. A renewal that gets no answer is given up after 15 seconds, which counts as a failed try.
 
 **While an expired sign-in can't be renewed.** The person isn't treated as signed out, because the sign-in is still stored and may work again later:
 
-- **Requests that need the sign-in wait for the renewal.** If it fails, nothing is sent, and the service function throws `SIGN_IN_UNCHECKED` with the message above. The pages show it where they show other errors, and what was entered stays. These requests are everything in `bracketService` except `get()`, and `getMatchup()` and `castVote()` in `votingService`. A vote is therefore never stored for the browser instead of the account.
+- **Requests that need the sign-in wait for the renewal.** If it fails, nothing is sent, and the service function throws `SIGN_IN_UNCHECKED` with the message above. The pages show it where they show other errors, and what was entered stays. These requests are everything in `bracketService` except `get()`, and `getMatchup()` and `castVote()` in `votingService`. A vote is therefore never stored for the browser instead of the account while the sign-in may still be valid.
 - **Requests for what everyone sees don't wait** and are sent without the sign-in: `bracketService.get()`, `votingService.getVotableMatchups()`, `resultsService` and `discoveryService`.
 - **The site header** shows **My brackets** and **Sign out** as long as a sign-in is stored, also before it has been checked. It shows **Sign in** once Supabase has rejected the sign-in, or after signing out in any tab.
 - **The sign-in page** shows the form, and only moves on once a sign-in has been checked or someone signs in.
 
-**Signing out.** **Sign out** waits up to 2 seconds for a renewal, if one is needed, and up to 2 seconds for Supabase to end the sign-in. This normally signs the account out on its other devices too. If the renewal fails or takes longer, the app removes the stored sign-in itself and sends `SIGNED_OUT` to every tab, because Supabase's client would keep it. Other devices then stay signed in. A renewal that finishes later doesn't bring the sign-in back, and a request that was still waiting for it isn't sent. See `frontend/src/lib/storedSignIn.ts`.
+**A request is only sent for the account that made it.** While it waits for the sign-in, someone can sign out or in, also in another tab. If the account is then no longer the same, including someone signing in where nobody was, nothing is sent and the service function throws `SIGN_IN_UNCHECKED`. A renewal of the same account's sign-in changes nothing. An action with several requests (saving the timing, publishing, and adding several contenders) checks this before each of them. A request already sent is not recalled. Two cases differ: once Supabase has rejected the sign-in, a request is sent without it, and on opening a confirmation link, requests are for the account that the link signs in.
+
+**Signing out.** **Sign out** waits up to 2 seconds for a renewal, if one is needed, and up to 2 seconds for Supabase to end the sign-in. This normally signs the account out on its other devices too. If the renewal fails or takes longer, the app removes the stored sign-in itself and sends `SIGNED_OUT` to every tab, because Supabase's client would keep it. Other devices then stay signed in. A renewal that finishes later doesn't bring the sign-in back, and a request that was still waiting for it in that tab isn't sent, also if the same account has signed in again. See `frontend/src/lib/storedSignIn.ts`.
 
 **Return page after signing in.** A visitor who signs in or creates an account from a bracket's public pages goes back to the page they came from. **Sign in** in the site header and on the voting page put that page in the sign-in page's address, as `/auth?returnTo=/brackets/{id}/matchups/{matchupId}`. Without a return page, signing in leads to `/dashboard`.
 
@@ -310,7 +312,9 @@ signup(email: string, password: string, returnTo?: string): Promise<{ message: s
 login(email: string, password: string): Promise<{ session: Session }>  // throws ServiceError{code:"INVALID_CREDENTIALS"} if Supabase rejects it, or the generic {code:"UNEXPECTED"} if Supabase can't decide
 checkSignIn(): Promise<User | null>  // null: not signed in; throws ServiceError{code:"SIGN_IN_UNCHECKED", status:0} if it couldn't be checked (see §6)
 logout(): Promise<void>  // always signs out of this browser, within a few seconds (see §6)
-getSession(): Promise<Session | null>  // renewed if needed; null: not signed in; throws ServiceError{code:"SIGN_IN_UNCHECKED", status:0} if it couldn't be renewed (see §6)
+withAnswer(user: User | null, reload: () => Promise<void>): Promise<void>  // a check during reload returns this answer; dropped afterwards, used or not
+holdAccount(): () => void  // returns a check that throws SIGN_IN_UNCHECKED once the account has changed
+getSession(): Promise<Session | null>  // renewed if needed; null: not signed in; throws ServiceError{code:"SIGN_IN_UNCHECKED", status:0} if it couldn't be renewed or the account has changed (see §6)
 hasStoredSignIn(): boolean  // whether a sign-in is stored in this browser, checked or not
 onAuthStateChange(cb: (session: Session | null, signedIn: boolean) => void): Unsubscribe  // signedIn: also true while the stored sign-in can't be renewed
 ```
@@ -340,7 +344,7 @@ getMatchup(bracketId: string, matchupId: string): Promise<MatchupVotingView>
 castVote(matchupId: string, input: { itemId: string; comment?: string }): Promise<{ votedItemId: string; alreadyVoted: boolean }>
 ```
 
-`getMatchup` and `castVote` first wait for the sign-in, if one is stored. If it can't be renewed, they throw `ServiceError{code:"SIGN_IN_UNCHECKED", status:0}` without sending anything (see §6). `getVotableMatchups` never waits for it.
+`getMatchup` and `castVote` first wait for the sign-in, if one is stored. If it can't be renewed, they throw `ServiceError{code:"SIGN_IN_UNCHECKED", status:0}` without sending anything, as they do if the account changes while they wait (see §6). `getVotableMatchups` never waits for it.
 
 Error → code mapping `castVote` (and the UI) must branch on:
 
@@ -354,7 +358,7 @@ Error → code mapping `castVote` (and the UI) must branch on:
 | 429 | `RATE_LIMITED` | >20 votes/10min for this identity |
 | 400 | `COMMENT_TOO_LONG` | comment over 500 chars |
 | 500 | `UNEXPECTED` | anything else |
-| 0 | `SIGN_IN_UNCHECKED` | the stored sign-in couldn't be checked; no vote was sent |
+| 0 | `SIGN_IN_UNCHECKED` | the stored sign-in couldn't be checked, or the account changed while waiting for it; no vote was sent |
 | 200 | — | success, including the "you already voted" non-error case (`alreadyVoted: true`) |
 
 ### 7.4 `resultsService` (public)

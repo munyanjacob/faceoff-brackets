@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { createClient } from "@supabase/supabase-js";
 import { meansNotSignedIn } from "./signInCheck.ts";
 import {
+  checkAnswer,
+  isCheck,
   isRenewal,
   rejectedAccount,
   renewalAnswer,
@@ -189,4 +191,46 @@ test("an answer that neither renews nor rejects the sign-in isn't a rejection", 
   }
   const renewed = new Response(session(3600));
   assert.equal(await rejectedAccount(renewed, body("old"), EXPIRED), null);
+});
+
+test("a rejection of a sign-in that has been replaced isn't passed on", () => {
+  assert.equal(checkAnswer(json(403), "Bearer other.b.c", EXPIRED).status, 503);
+  const response = json(403);
+  assert.equal(checkAnswer(response, "Bearer a.b.c", EXPIRED), response);
+  assert.equal(checkAnswer(response, "Bearer a.b.c", null), response);
+  const unanswered = json(429);
+  assert.equal(checkAnswer(unanswered, "Bearer other.b.c", EXPIRED), unanswered);
+});
+
+test("only asking about the signed-in user is a check", () => {
+  const url = "https://x.supabase.co/auth/v1/";
+  assert.equal(isCheck(url + "user"), true);
+  assert.equal(isCheck(url + "token?grant_type=refresh_token"), false);
+  assert.equal(isCheck(url + "logout?scope=global"), false);
+});
+
+test("a sign-in made during a check stays when Supabase's client is told it is gone", async () => {
+  const next = session(3600, Date.now()).replace("a.b.c", "new.b.c");
+  const store = new Map([["key", session(3600, Date.now())]]);
+  const client = createClient("https://x.supabase.co", "stub", {
+    auth: {
+      storageKey: "key",
+      autoRefreshToken: false,
+      storage: {
+        getItem: (key) => store.get(key) ?? null,
+        setItem: (key, value) => void store.set(key, value),
+        removeItem: (key) => void store.delete(key),
+      },
+    },
+    global: {
+      fetch: async () => {
+        store.set("key", next);
+        const gone = Response.json({ error_code: "session_not_found" }, { status: 403 });
+        return checkAnswer(gone, "Bearer a.b.c", store.get("key") ?? null);
+      },
+    },
+  });
+  const { error } = await client.auth.getUser("a.b.c");
+  assert.ok(error);
+  assert.equal(store.get("key"), next);
 });

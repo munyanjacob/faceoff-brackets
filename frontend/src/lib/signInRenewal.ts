@@ -78,6 +78,32 @@ export async function rejectedAccount(
   return (await isDecision(response)) ? storedAccount(stored) : null;
 }
 
+/**
+ * The answer to a check of a sign-in, as Supabase's client should see it.
+ *
+ * When Supabase says that the session no longer exists, the client deletes
+ * whatever is stored, also a sign-in that has replaced the checked one in the
+ * meantime. A rejection of a replaced sign-in therefore becomes a 503.
+ */
+export function checkAnswer(
+  response: Response,
+  authorization: string | null,
+  stored: string | null,
+): Response {
+  if (!isFinal(response.status) || stored === null) return response;
+  try {
+    if (authorization === `Bearer ${JSON.parse(stored).access_token}`) return response;
+  } catch {
+    return response;
+  }
+  return new Response(null, { status: 503, statusText: "The checked sign-in was replaced" });
+}
+
+/** Whether a request to Supabase checks a sign-in. */
+export function isCheck(url: string): boolean {
+  return url.endsWith("/auth/v1/user");
+}
+
 /** Whether an answer renews the sign-in or says that it is no longer valid. */
 async function isDecision(response: Response): Promise<boolean> {
   if (!response.ok && !isFinal(response.status)) return false;

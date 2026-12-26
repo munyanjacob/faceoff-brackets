@@ -139,14 +139,13 @@ export async function checkedUser(
     if (stored === null) return null;
     if (reply.data.user) {
       if (storedAccount(stored) === reply.data.user.id) return reply.data.user;
-    } else {
+    } else if (accessToken(stored) === session.access_token) {
+      // A failure for a sign-in that has been replaced says nothing: the new one is checked.
       if (!meansNotSignedIn(reply.error)) throw unchecked();
       // Removed without the client, which would take whatever is stored by the time it is done.
-      if (accessToken(stored) === session.access_token) {
-        store.remove();
-        store.announce("SIGNED_OUT", null);
-        return null;
-      }
+      store.remove();
+      store.announce("SIGNED_OUT", null);
+      return null;
     }
   }
   throw unchecked();

@@ -1,5 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import {
+  checkAnswer,
+  isCheck,
   isRenewal,
   rejectedAccount,
   renewalAnswer,
@@ -43,6 +45,9 @@ function createSupabaseFetch(supabaseKey: string, storedSignIn: () => string | n
       headers,
       ...(limit !== undefined && { signal: AbortSignal.timeout(limit) }),
     });
+    if (isCheck(url) && (init?.method ?? "GET") === "GET") {
+      return checkAnswer(response, headers.get("Authorization"), storedSignIn());
+    }
     if (!isRenewal(url)) return response;
     const rejected = await rejectedAccount(response, init?.body, storedSignIn());
     if (rejected !== null) noteRejection(rejected);
