@@ -131,7 +131,7 @@ export async function checkedUser(
       throw unchecked();
     }
 
-    // With the token named, the client removes nothing by itself.
+    // The token is named, so that it can be told apart from one that replaces it.
     const reply = await auth
       .getUser(session.access_token)
       .catch((thrown: unknown) => ({ data: { user: null }, error: thrown }));
